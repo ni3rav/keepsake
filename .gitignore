@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+dist/
+.idea/
+*.iml
+*.apk
+*.keystore
+*.jks
+*:Zone.Identifier

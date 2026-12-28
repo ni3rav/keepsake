@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Build Keepsake inside the rootless Podman container. Nothing is installed on the host.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+IMAGE="${KEEPSAKE_IMAGE:-localhost/keepsake-builder:latest}"
+CACHE_VOLUME="${KEEPSAKE_GRADLE_VOLUME:-keepsake-gradle-cache}"
+
+usage() {
+    cat <<'EOF'
+Usage: ./build.sh <command>
+
+Commands:
+  debug     Build the debug APK into ./dist/keepsake-debug.apk
+  release   Build the release APK into ./dist/
+  test      Run the unit tests
+  lint      Run Android lint on the debug variant
+EOF
+}
+
+if [[ $# -ne 1 ]]; then
+    usage >&2
+    exit 2
+fi
+
+COMMAND="$1"
+case "$COMMAND" in
+    debug|release|test|lint) ;;
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac
+
+if ! command -v podman >/dev/null 2>&1; then
+    echo "podman is required: sudo dnf install -y podman" >&2
+    exit 1
+fi
+
+if ! podman image exists "$IMAGE" 2>/dev/null; then
+    echo "Building container image $IMAGE ..."
+    podman build -t "$IMAGE" -f "$ROOT/Containerfile" "$ROOT"
+fi
+
+mkdir -p "$ROOT/dist"
+
+run_in_container() {
+    podman run --rm \
+        --userns=keep-id \
+        --user "$(id -u):$(id -g)" \
+        -v "$ROOT:/workspace" \
+        -v "$CACHE_VOLUME:/gradle-cache" \
+        -w /workspace \
+        -e HOME=/tmp \
+        -e GRADLE_USER_HOME=/gradle-cache \
+        -e ANDROID_USER_HOME=/gradle-cache/.android \
+        -e GRADLE_OPTS="-Dorg.gradle.daemon=false" \
+        "$IMAGE" \
+        "$@"
+}
+
+case "$COMMAND" in
+    debug)
+        run_in_container gradle --no-daemon assembleDebug
+        cp "$ROOT/app/build/outputs/apk/debug/app-debug.apk" "$ROOT/dist/keepsake-debug.apk"
+        echo "APK: $ROOT/dist/keepsake-debug.apk"
+        ;;
+    release)
+        run_in_container gradle --no-daemon assembleRelease
+        APK="$(find "$ROOT/app/build/outputs/apk/release" -maxdepth 1 -name '*.apk' | head -n 1)"
+        if [[ -z "$APK" ]]; then
+            echo "No release APK produced" >&2
+            exit 1
+        fi
+        cp "$APK" "$ROOT/dist/keepsake-release.apk"
+        echo "APK: $ROOT/dist/keepsake-release.apk"
+        ;;
+    test)
+        run_in_container gradle --no-daemon testDebugUnitTest
+        ;;
+    lint)
+        run_in_container gradle --no-daemon lintDebug
+        ;;
+esac
