@@ -24,7 +24,6 @@ data class AppSettings(
     val globalDateStamp: DateStampConfig = DateStampConfig(),
     val saveQuality: Int = 92,
     val shutterSound: Boolean = true,
-    val welcomeShown: Boolean = false,
     val lastUpdateCheckMs: Long = 0L,
 )
 
@@ -80,7 +79,6 @@ class KeepsakeStore(private val context: Context) {
             ),
             saveQuality = (prefs[KEY_SAVE_QUALITY] ?: 92).coerceIn(65, 100),
             shutterSound = prefs[KEY_SHUTTER_SOUND] ?: true,
-            welcomeShown = prefs[KEY_WELCOME_SHOWN] ?: false,
             lastUpdateCheckMs = prefs[KEY_LAST_UPDATE_CHECK] ?: 0L,
         )
     }
@@ -120,7 +118,6 @@ class KeepsakeStore(private val context: Context) {
                 ),
                 saveQuality = (prefs[KEY_SAVE_QUALITY] ?: 92).coerceIn(65, 100),
                 shutterSound = prefs[KEY_SHUTTER_SOUND] ?: true,
-                welcomeShown = prefs[KEY_WELCOME_SHOWN] ?: false,
                 lastUpdateCheckMs = prefs[KEY_LAST_UPDATE_CHECK] ?: 0L,
             )
             val next = transform(current)
@@ -130,7 +127,6 @@ class KeepsakeStore(private val context: Context) {
             prefs[KEY_DATE_POSITION] = next.globalDateStamp.position.name
             prefs[KEY_SAVE_QUALITY] = next.saveQuality.coerceIn(65, 100)
             prefs[KEY_SHUTTER_SOUND] = next.shutterSound
-            prefs[KEY_WELCOME_SHOWN] = next.welcomeShown
             prefs[KEY_LAST_UPDATE_CHECK] = next.lastUpdateCheckMs
         }
     }
@@ -143,7 +139,6 @@ class KeepsakeStore(private val context: Context) {
         private val KEY_DATE_POSITION = stringPreferencesKey("date_position")
         private val KEY_SAVE_QUALITY = intPreferencesKey("save_quality")
         private val KEY_SHUTTER_SOUND = booleanPreferencesKey("shutter_sound")
-        private val KEY_WELCOME_SHOWN = booleanPreferencesKey("welcome_shown")
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_ms")
     }
 }

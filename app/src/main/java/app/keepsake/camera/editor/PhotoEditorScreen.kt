@@ -4,7 +4,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -28,7 +31,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -46,9 +48,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,8 +62,10 @@ import app.keepsake.camera.pipeline.DateStampConfig
 import app.keepsake.camera.pipeline.LookTweakState
 import app.keepsake.camera.pipeline.OffscreenPhotoRenderer
 import app.keepsake.camera.pipeline.resolveEffectiveParams
-import app.keepsake.camera.ui.KeepsakeSlider
-import app.keepsake.camera.ui.TweakPanelContent
+import app.keepsake.camera.ui.SnapseedBottomDock
+import app.keepsake.camera.ui.SnapseedGestureOverlay
+import app.keepsake.camera.ui.TuneParam
+import app.keepsake.camera.ui.VintageTickDial
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,8 +95,10 @@ fun PhotoEditorScreen(
     var isLoading by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
-    var showTweakSheet by remember { mutableStateOf(false) }
+    var tuningActive by remember { mutableStateOf(false) }
+    var activeParam by remember { mutableStateOf(TuneParam.EXPOSURE) }
 
+    val accentColor = Color(selectedLook.accentHex)
     val effectiveParams = remember(selectedLook, intensity, tweaks) {
         resolveEffectiveParams(selectedLook.baseParams, intensity, tweaks)
     }
@@ -165,9 +171,7 @@ fun PhotoEditorScreen(
                 actions = {
                     Button(
                         enabled = originalBytes != null && !isSaving,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(selectedLook.accentHex),
-                        ),
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                         onClick = {
                             val bytes = originalBytes ?: return@Button
                             isSaving = true
@@ -211,21 +215,12 @@ fun PhotoEditorScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(16.dp)
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                showOriginal = true
-                                tryAwaitRelease()
-                                showOriginal = false
-                            },
-                        )
-                    },
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val bitmapToShow = if (showOriginal) previewOriginal else (previewRendered ?: previewOriginal)
                 if (isLoading) {
-                    CircularProgressIndicator(color = Color(selectedLook.accentHex))
+                    CircularProgressIndicator(color = accentColor)
                 } else if (bitmapToShow != null) {
                     Image(
                         bitmap = bitmapToShow.asImageBitmap(),
@@ -233,93 +228,122 @@ fun PhotoEditorScreen(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    Text(
-                        text = if (showOriginal) "ORIGINAL" else "HOLD FOR BEFORE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFF5EBDD),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .background(Color(0x991A1614), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    if (!tuningActive) {
+                        Text(
+                            text = if (showOriginal) "ORIGINAL" else "HOLD FOR BEFORE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFF5EBDD),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 6.dp)
+                                .background(Color(0x991A1614), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
+
+                // Snapseed gesture layer sits invisibly over the photo — never obscures it.
+                SnapseedGestureOverlay(
+                    tuningActive = tuningActive,
+                    activeParam = activeParam,
+                    intensity = intensity,
+                    tweaks = tweaks,
+                    accentColor = accentColor,
+                    onSelectParam = { activeParam = it },
+                    onValueChange = { param, newVal ->
+                        val (nextI, nextT) = param.write(newVal, intensity, tweaks)
+                        intensity = nextI
+                        tweaks = nextT
+                    },
+                    onHoldBeforeAfter = { showOriginal = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF26201C), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
+            if (tuningActive) {
+                SnapseedBottomDock(
+                    accentHex = selectedLook.accentHex,
+                    activeParam = activeParam,
+                    intensity = intensity,
+                    tweaks = tweaks,
+                    dateStamp = dateStamp,
+                    baseFrameStyle = selectedLook.baseParams.frameStyle,
+                    onSelectParam = { activeParam = it },
+                    onValueChange = { param, newVal ->
+                        val (nextI, nextT) = param.write(newVal, intensity, tweaks)
+                        intensity = nextI
+                        tweaks = nextT
+                    },
+                    onTweaksChange = { tweaks = it },
+                    onDateStampChange = { dateStamp = it },
+                    onReset = {
+                        intensity = 1f
+                        tweaks = LookTweakState()
+                        dateStamp = selectedLook.defaultDateStamp
+                    },
+                    onSavePreset = { name, hex ->
+                        onSavePreset(selectedLook, name, hex, intensity, tweaks, dateStamp)
+                    },
+                    onDone = { tuningActive = false },
+                )
+            } else {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .background(Color(0xFF211A15), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    (BuiltInCameras.all + customLooks).forEach { look ->
-                        FilterChip(
-                            selected = look.id == selectedLook.id,
-                            onClick = {
-                                selectedLook = look
-                                intensity = look.defaultIntensity
-                                tweaks = look.defaultTweaks
-                                dateStamp = look.defaultDateStamp
-                            },
-                            label = { Text(look.name) },
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        (BuiltInCameras.all + customLooks).forEach { look ->
+                            FilterChip(
+                                selected = look.id == selectedLook.id,
+                                onClick = {
+                                    selectedLook = look
+                                    intensity = look.defaultIntensity
+                                    tweaks = look.defaultTweaks
+                                    dateStamp = look.defaultDateStamp
+                                },
+                                label = { Text(look.name) },
+                            )
+                        }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        KeepsakeSlider(
-                            value = intensity,
-                            onValueChange = { intensity = it },
-                            accentColor = Color(selectedLook.accentHex),
-                        )
-                    }
-                    IconButton(onClick = { showTweakSheet = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Tweak",
-                            tint = Color(0xFFF5EBDD),
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            VintageTickDial(
+                                param = TuneParam.STRENGTH,
+                                value = intensity,
+                                accentColor = accentColor,
+                                onValueChange = { intensity = it },
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, Color(0x44F5EBDD), CircleShape)
+                                .clickable { tuningActive = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Tune dials",
+                                tint = Color(0xFFF5EBDD),
+                            )
+                        }
                     }
                 }
             }
-        }
-    }
-
-    if (showTweakSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showTweakSheet = false },
-            containerColor = Color(0xFF241E1A),
-        ) {
-            TweakPanelContent(
-                accentHex = selectedLook.accentHex,
-                intensity = intensity,
-                tweaks = tweaks,
-                dateStamp = dateStamp,
-                baseFrameStyle = selectedLook.baseParams.frameStyle,
-                onIntensityChange = { intensity = it },
-                onTweaksChange = { tweaks = it },
-                onDateStampChange = { dateStamp = it },
-                onReset = {
-                    intensity = 1f
-                    tweaks = LookTweakState()
-                    dateStamp = selectedLook.defaultDateStamp
-                },
-                onSavePreset = { name, hex ->
-                    onSavePreset(selectedLook, name, hex, intensity, tweaks, dateStamp)
-                    showTweakSheet = false
-                },
-            )
         }
     }
 }

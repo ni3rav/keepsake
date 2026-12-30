@@ -62,9 +62,8 @@ https://developer.android.com/developer-verification/guides
 
 The app checks once per day on launch (silently failing when offline) and on demand from **Settings -> Check for updates**.
 
-## Customizing the gift
+## Customizing the app
 
-- **Welcome note:** edit `app/src/main/res/values/strings.xml` (`welcome_title`, `welcome_subtitle`, `welcome_body`, `welcome_signature`, `welcome_button`).
 - **Camera illustrations:** replace any `draw*` function in `app/src/main/java/app/keepsake/camera/ui/CameraArt.kt`.
 
 ## Remove container image and caches

@@ -5,7 +5,10 @@ import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.LookParams
 import app.keepsake.camera.pipeline.LookTweakState
 import app.keepsake.camera.pipeline.resolveEffectiveParams
+import app.keepsake.camera.ui.TuneParam
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LookParamsTest {
@@ -44,5 +47,18 @@ class LookParamsTest {
         )
         assertEquals(1f, eff.exposure, 0.0001f)
         assertEquals(-1f, eff.contrast, 0.0001f)
+    }
+
+    @Test
+    fun tuneParamReadWriteAndZeroDisablesEffect() {
+        val (i1, t1) = TuneParam.EXPOSURE.write(0.35f, 1f, LookTweakState())
+        assertEquals(1f, i1, 0.0001f)
+        assertEquals(0.35f, TuneParam.EXPOSURE.read(i1, t1), 0.0001f)
+        assertEquals("+35", TuneParam.EXPOSURE.formatValue(0.35f))
+        assertTrue(TuneParam.EXPOSURE.isModified(i1, t1))
+
+        val (_, t2) = TuneParam.GRAIN.write(0f, i1, t1)
+        assertFalse(t2.grainEnabled)
+        assertEquals(0f, TuneParam.GRAIN.read(i1, t2), 0.0001f)
     }
 }

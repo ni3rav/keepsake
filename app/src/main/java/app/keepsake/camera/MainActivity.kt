@@ -37,7 +37,6 @@ import app.keepsake.camera.editor.PhotoEditorScreen
 import app.keepsake.camera.ui.GalleryScreen
 import app.keepsake.camera.ui.SettingsScreen
 import app.keepsake.camera.ui.ShelfScreen
-import app.keepsake.camera.ui.WelcomeScreen
 import app.keepsake.camera.update.ReleaseInfo
 import app.keepsake.camera.update.UpdateChecker
 import kotlinx.coroutines.launch
@@ -51,7 +50,6 @@ private sealed interface AppRoute {
     data object Camera : AppRoute
     data object Gallery : AppRoute
     data object Settings : AppRoute
-    data object Welcome : AppRoute
     data class Editor(val uri: Uri) : AppRoute
 }
 
@@ -80,7 +78,6 @@ class MainActivity : ComponentActivity() {
                 }
 
                 var route by remember { mutableStateOf<AppRoute>(AppRoute.Shelf) }
-                var welcomeOverride by remember { mutableStateOf(false) }
                 var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
                 var updateStatusText by remember { mutableStateOf<String?>(null) }
                 var isCheckingUpdates by remember { mutableStateOf(false) }
@@ -109,98 +106,80 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val showWelcome = (state.settingsLoaded && !state.settings.welcomeShown && !welcomeOverride) || route == AppRoute.Welcome
-                if (!state.settingsLoaded) {
-                    return@KeepsakeTheme
-                }
-                if (showWelcome) {
-                    WelcomeScreen(
-                        onContinue = {
-                            welcomeOverride = true
-                            scope.launch {
-                                cameraViewModel.store.updateSettings { it.copy(welcomeShown = true) }
-                            }
-                            route = AppRoute.Shelf
+                when (val current = route) {
+                    AppRoute.Shelf -> ShelfScreen(
+                        customLooks = state.customLooks,
+                        onPickCamera = { look ->
+                            cameraViewModel.selectLook(look)
+                            route = AppRoute.Camera
                         },
+                        onOpenGallery = { route = AppRoute.Gallery },
+                        onImportPhoto = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        onOpenSettings = { route = AppRoute.Settings },
+                        onRenamePreset = cameraViewModel::renameCustomPreset,
+                        onDeletePreset = cameraViewModel::deleteCustomPreset,
                     )
-                } else {
-                    when (val current = route) {
-                        AppRoute.Shelf -> ShelfScreen(
-                            customLooks = state.customLooks,
-                            onPickCamera = { look ->
-                                cameraViewModel.selectLook(look)
-                                route = AppRoute.Camera
-                            },
-                            onOpenGallery = { route = AppRoute.Gallery },
-                            onImportPhoto = {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            onOpenSettings = { route = AppRoute.Settings },
-                            onRenamePreset = cameraViewModel::renameCustomPreset,
-                            onDeletePreset = cameraViewModel::deleteCustomPreset,
-                        )
-                        AppRoute.Camera -> CameraScreen(
-                            viewModel = cameraViewModel,
-                            onBackToShelf = { route = AppRoute.Shelf },
-                            onOpenGallery = { route = AppRoute.Gallery },
-                        )
-                        AppRoute.Gallery -> GalleryScreen(
-                            onBack = { route = AppRoute.Shelf },
-                            onEditPhoto = { uri -> route = AppRoute.Editor(uri) },
-                        )
-                        AppRoute.Settings -> SettingsScreen(
-                            settings = state.settings,
-                            versionName = AppConfig.VERSION_NAME,
-                            versionCode = AppConfig.VERSION_CODE,
-                            updateStatusText = updateStatusText,
-                            isCheckingUpdates = isCheckingUpdates,
-                            onUpdateSettings = { updated ->
-                                scope.launch {
-                                    cameraViewModel.store.updateSettings { updated }
-                                }
-                            },
-                            onCheckForUpdates = {
-                                scope.launch {
-                                    isCheckingUpdates = true
-                                    updateStatusText = null
-                                    val now = System.currentTimeMillis()
-                                    cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
-                                    val found = updater.checkLatestRelease()
-                                    isCheckingUpdates = false
-                                    if (found != null) {
-                                        availableRelease = found
-                                        updateStatusText = "Update ${found.versionName} is available."
+                    AppRoute.Camera -> CameraScreen(
+                        viewModel = cameraViewModel,
+                        onBackToShelf = { route = AppRoute.Shelf },
+                        onOpenGallery = { route = AppRoute.Gallery },
+                    )
+                    AppRoute.Gallery -> GalleryScreen(
+                        onBack = { route = AppRoute.Shelf },
+                        onEditPhoto = { uri -> route = AppRoute.Editor(uri) },
+                    )
+                    AppRoute.Settings -> SettingsScreen(
+                        settings = state.settings,
+                        versionName = AppConfig.VERSION_NAME,
+                        versionCode = AppConfig.VERSION_CODE,
+                        updateStatusText = updateStatusText,
+                        isCheckingUpdates = isCheckingUpdates,
+                        onUpdateSettings = { updated ->
+                            scope.launch {
+                                cameraViewModel.store.updateSettings { updated }
+                            }
+                        },
+                        onCheckForUpdates = {
+                            scope.launch {
+                                isCheckingUpdates = true
+                                updateStatusText = null
+                                val now = System.currentTimeMillis()
+                                cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
+                                val found = updater.checkLatestRelease()
+                                isCheckingUpdates = false
+                                if (found != null) {
+                                    availableRelease = found
+                                    updateStatusText = "Update ${found.versionName} is available."
+                                } else {
+                                    updateStatusText = if (AppConfig.GITHUB_REPO == "owner/keepsake") {
+                                        "Updater repo not configured yet."
                                     } else {
-                                        updateStatusText = if (AppConfig.GITHUB_REPO == "owner/keepsake") {
-                                            "Updater repo not configured yet."
-                                        } else {
-                                            "You're up to date (or offline)."
-                                        }
+                                        "You're up to date (or offline)."
                                     }
                                 }
-                            },
-                            onShowWelcome = { route = AppRoute.Welcome },
-                            onBack = { route = AppRoute.Shelf },
-                        )
-                        is AppRoute.Editor -> PhotoEditorScreen(
-                            sourceUri = current.uri,
-                            customLooks = state.customLooks,
-                            initialLook = state.selectedLook,
-                            saveQuality = state.settings.saveQuality,
-                            onSavePreset = { baseLook, name, hex, intensity, tweaks, stamp ->
-                                cameraViewModel.selectLook(baseLook)
-                                cameraViewModel.setIntensity(intensity)
-                                cameraViewModel.setTweaks(tweaks)
-                                cameraViewModel.setDateStamp(stamp)
-                                cameraViewModel.saveCustomPreset(name, hex)
-                            },
-                            onSaved = { uri -> cameraViewModel.setLastSavedUri(uri) },
-                            onBack = { route = AppRoute.Shelf },
-                        )
-                        AppRoute.Welcome -> Unit
-                    }
+                            }
+                        },
+                        onBack = { route = AppRoute.Shelf },
+                    )
+                    is AppRoute.Editor -> PhotoEditorScreen(
+                        sourceUri = current.uri,
+                        customLooks = state.customLooks,
+                        initialLook = state.selectedLook,
+                        saveQuality = state.settings.saveQuality,
+                        onSavePreset = { baseLook, name, hex, intensity, tweaks, stamp ->
+                            cameraViewModel.selectLook(baseLook)
+                            cameraViewModel.setIntensity(intensity)
+                            cameraViewModel.setTweaks(tweaks)
+                            cameraViewModel.setDateStamp(stamp)
+                            cameraViewModel.saveCustomPreset(name, hex)
+                        },
+                        onSaved = { uri -> cameraViewModel.setLastSavedUri(uri) },
+                        onBack = { route = AppRoute.Shelf },
+                    )
                 }
 
                 availableRelease?.let { release ->

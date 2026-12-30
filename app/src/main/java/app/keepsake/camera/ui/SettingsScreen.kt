@@ -20,7 +20,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -48,7 +47,6 @@ fun SettingsScreen(
     isCheckingUpdates: Boolean,
     onUpdateSettings: (AppSettings) -> Unit,
     onCheckForUpdates: () -> Unit,
-    onShowWelcome: () -> Unit,
     onBack: () -> Unit,
 ) {
     Scaffold(
@@ -189,12 +187,6 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (isCheckingUpdates) "Checking..." else "Check for updates")
-            }
-            OutlinedButton(
-                onClick = onShowWelcome,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Read welcome note")
             }
         }
     }

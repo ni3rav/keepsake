@@ -1,8 +1,3 @@
 <resources>
     <string name="app_name">Keepsake</string>
-    <string name="welcome_title">For you, with love</string>
-    <string name="welcome_subtitle">A little shelf of film cameras</string>
-    <string name="welcome_body">Every camera on this shelf has its own warmth, grain, and quiet magic. Pick one up, point it at something ordinary, and keep the moment forever.\n\nNo accounts, no noise, no ads — just your photos, saved right on your phone.</string>
-    <string name="welcome_signature">Made for you.</string>
-    <string name="welcome_button">Open the shelf</string>
 </resources>

@@ -34,11 +34,9 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -71,14 +69,15 @@ import app.keepsake.camera.pipeline.DateStampPosition
 import app.keepsake.camera.pipeline.DateStampStyle
 import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.PhotoOverlayRenderer
-import app.keepsake.camera.ui.KeepsakeSlider
 import app.keepsake.camera.ui.MiniCameraChip
-import app.keepsake.camera.ui.TweakPanelContent
+import app.keepsake.camera.ui.SnapseedBottomDock
+import app.keepsake.camera.ui.SnapseedGestureOverlay
+import app.keepsake.camera.ui.TuneParam
 import app.keepsake.camera.ui.UriThumbnail
+import app.keepsake.camera.ui.VintageTickDial
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(
     viewModel: CameraViewModel,
@@ -88,9 +87,12 @@ fun CameraScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var showTweakSheet by remember { mutableStateOf(false) }
+    var tuningActive by remember { mutableStateOf(false) }
+    var activeParam by remember { mutableStateOf(TuneParam.EXPOSURE) }
 
-    BackHandler(onBack = onBackToShelf)
+    BackHandler {
+        if (tuningActive) tuningActive = false else onBackToShelf()
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -129,9 +131,22 @@ fun CameraScreen(
             if (hasCameraPermission) {
                 CameraBodyContent(
                     state = state,
+                    tuningActive = tuningActive,
+                    activeParam = activeParam,
+                    onToggleTuning = { tuningActive = !tuningActive },
+                    onExitTuning = { tuningActive = false },
+                    onSelectParam = { activeParam = it },
+                    onTuneValueChange = { param, value ->
+                        val (nextI, nextT) = param.write(value, state.intensity, state.tweaks)
+                        viewModel.setIntensity(nextI)
+                        viewModel.setTweaks(nextT)
+                    },
+                    onTweaksChange = viewModel::setTweaks,
+                    onDateStampChange = viewModel::setDateStamp,
+                    onResetTweaks = viewModel::resetTweaks,
+                    onSavePreset = { name, hex -> viewModel.saveCustomPreset(name, hex) },
                     onBackToShelf = onBackToShelf,
                     onOpenGallery = onOpenGallery,
-                    onOpenTweak = { showTweakSheet = true },
                     onToggleLens = viewModel::toggleLens,
                     onCycleFlash = viewModel::cycleFlash,
                     onCycleTimer = viewModel::cycleTimer,
@@ -155,37 +170,23 @@ fun CameraScreen(
             }
         }
     }
-
-    if (showTweakSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showTweakSheet = false },
-            containerColor = Color(0xFF241E1A),
-        ) {
-            TweakPanelContent(
-                accentHex = state.selectedLook.accentHex,
-                intensity = state.intensity,
-                tweaks = state.tweaks,
-                dateStamp = state.dateStamp,
-                baseFrameStyle = state.selectedLook.baseParams.frameStyle,
-                onIntensityChange = viewModel::setIntensity,
-                onTweaksChange = viewModel::setTweaks,
-                onDateStampChange = viewModel::setDateStamp,
-                onReset = viewModel::resetTweaks,
-                onSavePreset = { name, hex ->
-                    viewModel.saveCustomPreset(name, hex)
-                    showTweakSheet = false
-                },
-            )
-        }
-    }
 }
 
 @Composable
 private fun CameraBodyContent(
     state: CameraUiState,
+    tuningActive: Boolean,
+    activeParam: TuneParam,
+    onToggleTuning: () -> Unit,
+    onExitTuning: () -> Unit,
+    onSelectParam: (TuneParam) -> Unit,
+    onTuneValueChange: (TuneParam, Float) -> Unit,
+    onTweaksChange: (app.keepsake.camera.pipeline.LookTweakState) -> Unit,
+    onDateStampChange: (app.keepsake.camera.pipeline.DateStampConfig) -> Unit,
+    onResetTweaks: () -> Unit,
+    onSavePreset: (String, Long) -> Unit,
     onBackToShelf: () -> Unit,
     onOpenGallery: () -> Unit,
-    onOpenTweak: () -> Unit,
     onToggleLens: () -> Unit,
     onCycleFlash: () -> Unit,
     onCycleTimer: () -> Unit,
@@ -400,8 +401,8 @@ private fun CameraBodyContent(
                 )
             }
 
-            // Zoom toggle pill
-            if (state.maxZoom > 1.2f) {
+            // Zoom toggle pill (hidden while tuning so viewfinder stays completely clean)
+            if (!tuningActive && state.maxZoom > 1.2f) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -426,6 +427,18 @@ private fun CameraBodyContent(
                 }
             }
 
+            // Snapseed gesture overlay over live viewfinder (no modal covering it!)
+            SnapseedGestureOverlay(
+                tuningActive = tuningActive,
+                activeParam = activeParam,
+                intensity = state.intensity,
+                tweaks = state.tweaks,
+                accentColor = accentColor,
+                onSelectParam = onSelectParam,
+                onValueChange = onTuneValueChange,
+                modifier = Modifier.fillMaxSize(),
+            )
+
             // Big countdown overlay
             if (state.countdownSeconds > 0) {
                 Box(
@@ -444,98 +457,117 @@ private fun CameraBodyContent(
             }
         }
 
-        // Leatherette bottom deck: intensity, controls, swipeable mini shelf
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (tuningActive) {
+            SnapseedBottomDock(
+                accentHex = state.selectedLook.accentHex,
+                activeParam = activeParam,
+                intensity = state.intensity,
+                tweaks = state.tweaks,
+                dateStamp = state.dateStamp,
+                baseFrameStyle = state.selectedLook.baseParams.frameStyle,
+                onSelectParam = onSelectParam,
+                onValueChange = onTuneValueChange,
+                onTweaksChange = onTweaksChange,
+                onDateStampChange = onDateStampChange,
+                onReset = onResetTweaks,
+                onSavePreset = onSavePreset,
+                onDone = onExitTuning,
+            )
+        } else {
+            // Leatherette bottom deck: dial ruler, shutter controls, swipeable mini shelf
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    KeepsakeSlider(
-                        value = state.intensity,
-                        onValueChange = onIntensityChange,
-                        accentColor = accentColor,
-                    )
-                }
-                IconButton(onClick = onOpenTweak) {
-                    Icon(Icons.Rounded.Tune, contentDescription = "Tweak", tint = Color(0xFFF5EBDD))
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Last shot thumbnail -> Gallery
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF2D241E))
-                        .border(1.dp, Color(0xFF5A4A3E), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenGallery),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val last = state.lastSavedUri
-                    if (last != null) {
-                        UriThumbnail(uri = last, maxEdge = 160, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Icon(Icons.Rounded.Collections, contentDescription = "Gallery", tint = Color(0xFFCBBBA5))
+                    Box(modifier = Modifier.weight(1f)) {
+                        VintageTickDial(
+                            param = TuneParam.STRENGTH,
+                            value = state.intensity,
+                            accentColor = accentColor,
+                            onValueChange = onIntensityChange,
+                        )
+                    }
+                    IconButton(onClick = onToggleTuning) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Tune dials", tint = Color(0xFFF5EBDD))
                     }
                 }
 
-                // Tactile shutter button
-                Box(
-                    modifier = Modifier
-                        .size(74.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFD8D0C4))
-                        .padding(5.dp)
-                        .clip(CircleShape)
-                        .background(if (state.isSaving) Color(0xFF6B5E52) else accentColor)
-                        .clickable(enabled = imageCapture != null && !state.isSaving) {
-                            requestCapture()
-                        },
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Last shot thumbnail -> Gallery
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
-                            .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-                    )
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF2D241E))
+                            .border(1.dp, Color(0xFF5A4A3E), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenGallery),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val last = state.lastSavedUri
+                        if (last != null) {
+                            UriThumbnail(uri = last, maxEdge = 160, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(Icons.Rounded.Collections, contentDescription = "Gallery", tint = Color(0xFFCBBBA5))
+                        }
+                    }
+
+                    // Tactile shutter button
+                    Box(
+                        modifier = Modifier
+                            .size(74.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFD8D0C4))
+                            .padding(5.dp)
+                            .clip(CircleShape)
+                            .background(if (state.isSaving) Color(0xFF6B5E52) else accentColor)
+                            .clickable(enabled = imageCapture != null && !state.isSaving) {
+                                requestCapture()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                        )
+                    }
+
+                    // Flip lens
+                    IconButton(
+                        onClick = onToggleLens,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color(0xFF2D241E), CircleShape),
+                    ) {
+                        Icon(Icons.Rounded.Cameraswitch, contentDescription = "Flip camera", tint = Color(0xFFF5EBDD))
+                    }
                 }
 
-                // Flip lens
-                IconButton(
-                    onClick = onToggleLens,
+                // Swipeable mini shelf
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .background(Color(0xFF2D241E), CircleShape),
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Cameraswitch, contentDescription = "Flip camera", tint = Color(0xFFF5EBDD))
-                }
-            }
-
-            // Swipeable mini shelf
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                (BuiltInCameras.all + state.customLooks).forEach { look ->
-                    MiniCameraChip(
-                        look = look,
-                        selected = look.id == state.selectedLook.id,
-                        onClick = { onSelectLook(look) },
-                    )
+                    (BuiltInCameras.all + state.customLooks).forEach { look ->
+                        MiniCameraChip(
+                            look = look,
+                            selected = look.id == state.selectedLook.id,
+                            onClick = { onSelectLook(look) },
+                        )
+                    }
                 }
             }
         }
