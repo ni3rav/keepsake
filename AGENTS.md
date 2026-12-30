@@ -18,3 +18,4 @@
 - One release keystore, stored outside the repo, passed into the container read-only. Passwords via environment variables. Never commit either.
 - Tell the owner to back up the keystore. Losing it means updates can no longer install over the app.
 - Android developer verification is rolling out (global in 2027). The owner should register the app with a free limited distribution account: https://developer.android.com/developer-verification/guides
+- Always include a clear, bulleted changelog in every GitHub release description.

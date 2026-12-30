@@ -1,6 +1,8 @@
 package app.keepsake.camera
 
+import app.keepsake.camera.pipeline.AspectRatioOption
 import app.keepsake.camera.pipeline.BuiltInCameras
+import app.keepsake.camera.pipeline.CropUtils
 import app.keepsake.camera.pipeline.FrameConfig
 import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.LookParams
@@ -66,5 +68,23 @@ class LookParamsTest {
         assertEquals(0.6f, TuneParam.DUST.read(base, i1, t2), 0.0001f)
         assertTrue(TuneParam.basic.isNotEmpty())
         assertTrue(TuneParam.advanced.isNotEmpty())
+    }
+
+    @Test
+    fun cropUtilsCentersAllAspectRatiosAccurately() {
+        val sq = CropUtils.computeCenterCrop(3000, 4000, AspectRatioOption.RATIO_1_1.targetWidthOverHeight(true))
+        assertEquals(3000, sq.width)
+        assertEquals(3000, sq.height)
+        assertEquals(500, sq.top)
+        assertEquals(0, sq.left)
+
+        val wide = CropUtils.computeCenterCrop(3000, 4000, AspectRatioOption.RATIO_16_9.targetWidthOverHeight(true))
+        assertEquals(3000, wide.width)
+        assertEquals(1688, wide.height)
+
+        val story = CropUtils.computeCenterCrop(3000, 4000, AspectRatioOption.RATIO_9_16.targetWidthOverHeight(true))
+        assertEquals(4000, story.height)
+        assertEquals(2250, story.width)
+        assertEquals(375, story.left)
     }
 }

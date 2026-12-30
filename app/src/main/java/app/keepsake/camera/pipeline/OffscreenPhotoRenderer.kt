@@ -1,5 +1,6 @@
 package app.keepsake.camera.pipeline
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -37,15 +38,33 @@ object OffscreenPhotoRenderer {
         jpegQuality: Int = 92,
         seed: Float = 1.7f,
         maxEdge: Int = MAX_EXPORT_EDGE,
+        aspectRatio: AspectRatioOption? = null,
+        context: Context? = null,
     ): ByteArray = withContext(Dispatchers.Default) {
         val decoded = decodeOrientedBitmap(sourceJpeg, mirrorHorizontally, maxEdge)
+        val cropped = if (aspectRatio != null) {
+            val isPortrait = decoded.height >= decoded.width
+            val rect = CropUtils.computeCenterCrop(
+                decoded.width,
+                decoded.height,
+                aspectRatio.targetWidthOverHeight(isPortrait),
+            )
+            if (rect.width == decoded.width && rect.height == decoded.height) {
+                decoded
+            } else {
+                Bitmap.createBitmap(decoded, rect.left, rect.top, rect.width, rect.height)
+            }
+        } else {
+            decoded
+        }
         try {
-            val shaded = renderBitmapOnGpu(decoded, params, seed)
+            val shaded = renderBitmapOnGpu(cropped, params, seed)
             val finalBitmap = PhotoOverlayRenderer.applyOverlays(
                 source = shaded,
                 frame = params.frame,
                 dateStamp = dateStamp,
                 takenAtMs = takenAtMs,
+                context = context,
             )
             try {
                 ByteArrayOutputStream().use { out ->
@@ -54,9 +73,10 @@ object OffscreenPhotoRenderer {
                 }
             } finally {
                 if (finalBitmap !== shaded) finalBitmap.recycle()
-                if (shaded !== decoded) shaded.recycle()
+                if (shaded !== cropped) shaded.recycle()
             }
         } finally {
+            if (cropped !== decoded) cropped.recycle()
             decoded.recycle()
         }
     }
@@ -67,6 +87,7 @@ object OffscreenPhotoRenderer {
         dateStamp: DateStampConfig = DateStampConfig(),
         takenAtMs: Long = System.currentTimeMillis(),
         seed: Float = 1.7f,
+        context: Context? = null,
     ): Bitmap = withContext(Dispatchers.Default) {
         val shaded = renderBitmapOnGpu(source, params, seed)
         val out = PhotoOverlayRenderer.applyOverlays(
@@ -74,6 +95,7 @@ object OffscreenPhotoRenderer {
             frame = params.frame,
             dateStamp = dateStamp,
             takenAtMs = takenAtMs,
+            context = context,
         )
         if (out !== shaded) shaded.recycle()
         out

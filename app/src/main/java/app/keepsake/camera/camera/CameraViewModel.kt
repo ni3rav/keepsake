@@ -9,10 +9,13 @@ import androidx.lifecycle.viewModelScope
 import app.keepsake.camera.data.AppSettings
 import app.keepsake.camera.data.KeepsakeStore
 import app.keepsake.camera.data.PhotoRepository
+import app.keepsake.camera.pipeline.AspectRatioOption
 import app.keepsake.camera.pipeline.BuiltInCameras
 import app.keepsake.camera.pipeline.CameraLook
 import app.keepsake.camera.pipeline.CustomPreset
 import app.keepsake.camera.pipeline.DateStampConfig
+import app.keepsake.camera.pipeline.DateStampFormat
+import app.keepsake.camera.pipeline.DateStampStyle
 import app.keepsake.camera.pipeline.EffectiveShaderParams
 import app.keepsake.camera.pipeline.LookTweakState
 import app.keepsake.camera.pipeline.OffscreenPhotoRenderer
@@ -49,6 +52,7 @@ data class CameraUiState(
     val dateStamp: DateStampConfig = DateStampConfig(),
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
+    val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
     val countdownSeconds: Int = 0,
     val zoomRatio: Float = 1f,
     val minZoom: Float = 1f,
@@ -88,11 +92,23 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                             enabled = settings.globalDateStamp.enabled || state.dateStamp.enabled,
                             color = if (state.dateStamp.customDateText == null) settings.globalDateStamp.color else state.dateStamp.color,
                             position = settings.globalDateStamp.position,
+                            font = if (!state.settingsLoaded) settings.globalDateStamp.font else state.dateStamp.font,
+                            format = if (!state.settingsLoaded) settings.globalDateStamp.format else state.dateStamp.format,
+                            sizeScale = if (!state.settingsLoaded) settings.globalDateStamp.sizeScale else state.dateStamp.sizeScale,
+                            glow = if (!state.settingsLoaded) settings.globalDateStamp.glow else state.dateStamp.glow,
+                            opacity = if (!state.settingsLoaded) settings.globalDateStamp.opacity else state.dateStamp.opacity,
+                            letterSpacing = if (!state.settingsLoaded) settings.globalDateStamp.letterSpacing else state.dateStamp.letterSpacing,
                         )
                     } else {
                         state.dateStamp
                     }
-                    state.copy(settings = settings, dateStamp = dateStamp, settingsLoaded = true)
+                    val aspect = if (!state.settingsLoaded) settings.defaultAspectRatio else state.aspectRatio
+                    state.copy(
+                        settings = settings,
+                        dateStamp = dateStamp,
+                        aspectRatio = aspect,
+                        settingsLoaded = true,
+                    )
                 }
             }
         }
@@ -127,6 +143,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setAspectRatio(ratio: AspectRatioOption) {
+        _uiState.update { it.copy(aspectRatio = ratio) }
+        viewModelScope.launch {
+            store.updateSettings { it.copy(defaultAspectRatio = ratio) }
+        }
+    }
+
+    fun cycleAspectRatio() {
+        val all = AspectRatioOption.entries
+        val current = _uiState.value.aspectRatio
+        setAspectRatio(all[(all.indexOf(current) + 1) % all.size])
+    }
+
     fun setZoomBounds(min: Float, max: Float) {
         _uiState.update { state ->
             state.copy(
@@ -158,6 +187,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     color = state.settings.globalDateStamp.color,
                     position = state.settings.globalDateStamp.position,
                     style = look.baseParams.defaultDateStyle,
+                    format = if (look.baseParams.defaultDateStyle == DateStampStyle.CAMCORDER) {
+                        DateStampFormat.CAMCORDER_FULL
+                    } else {
+                        state.settings.globalDateStamp.format
+                    },
+                    font = state.settings.globalDateStamp.font,
+                    sizeScale = state.settings.globalDateStamp.sizeScale,
+                    glow = state.settings.globalDateStamp.glow,
+                    opacity = state.settings.globalDateStamp.opacity,
+                    letterSpacing = state.settings.globalDateStamp.letterSpacing,
                 )
             }
             state.copy(
@@ -193,6 +232,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     color = state.settings.globalDateStamp.color,
                     position = state.settings.globalDateStamp.position,
                     style = state.selectedLook.baseParams.defaultDateStyle,
+                    format = state.settings.globalDateStamp.format,
+                    font = state.settings.globalDateStamp.font,
+                    sizeScale = state.settings.globalDateStamp.sizeScale,
+                    glow = state.settings.globalDateStamp.glow,
+                    opacity = state.settings.globalDateStamp.opacity,
+                    letterSpacing = state.settings.globalDateStamp.letterSpacing,
                 ),
             )
         }
@@ -269,6 +314,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     takenAtMs = takenAt,
                     mirrorHorizontally = mirrorFront,
                     jpegQuality = snapshot.settings.saveQuality,
+                    aspectRatio = snapshot.aspectRatio,
+                    context = getApplication(),
                 )
                 photos.saveJpeg(processed, takenAt)
             }

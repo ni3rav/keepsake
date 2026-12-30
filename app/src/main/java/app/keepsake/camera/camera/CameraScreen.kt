@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,10 +17,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,23 +55,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.keepsake.camera.fonts.FontManager
+import app.keepsake.camera.fonts.FontRef
+import app.keepsake.camera.pipeline.AspectRatioOption
 import app.keepsake.camera.pipeline.BuiltInCameras
 import app.keepsake.camera.pipeline.CameraLook
 import app.keepsake.camera.pipeline.DateStampPosition
 import app.keepsake.camera.pipeline.DateStampStyle
-import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.PhotoOverlayRenderer
+import app.keepsake.camera.ui.FramedViewfinderContainer
 import app.keepsake.camera.ui.MaterialCenteredSlider
 import app.keepsake.camera.ui.MiniCameraChip
 import app.keepsake.camera.ui.SnapseedBottomDock
@@ -120,13 +130,13 @@ fun CameraScreen(
 
     Scaffold(
         containerColor = Color(0xFF1A1512),
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .safeDrawingPadding(),
+                .padding(padding),
         ) {
             if (hasCameraPermission) {
                 CameraBodyContent(
@@ -143,6 +153,7 @@ fun CameraScreen(
                     },
                     onTweaksChange = viewModel::setTweaks,
                     onDateStampChange = viewModel::setDateStamp,
+                    onSelectAspectRatio = viewModel::setAspectRatio,
                     onResetTweaks = viewModel::resetTweaks,
                     onSavePreset = { name, hex -> viewModel.saveCustomPreset(name, hex) },
                     onBackToShelf = onBackToShelf,
@@ -183,6 +194,7 @@ private fun CameraBodyContent(
     onTuneValueChange: (TuneParam, Float) -> Unit,
     onTweaksChange: (app.keepsake.camera.pipeline.LookTweakState) -> Unit,
     onDateStampChange: (app.keepsake.camera.pipeline.DateStampConfig) -> Unit,
+    onSelectAspectRatio: (AspectRatioOption) -> Unit,
     onResetTweaks: () -> Unit,
     onSavePreset: (String, Long) -> Unit,
     onBackToShelf: () -> Unit,
@@ -204,6 +216,7 @@ private fun CameraBodyContent(
     val scope = rememberCoroutineScope()
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var pendingCaptureAfterStorageGrant by remember { mutableStateOf(false) }
+    var showRatioStrip by remember { mutableStateOf(false) }
     val shutterSound = remember {
         runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull()
     }
@@ -278,7 +291,7 @@ private fun CameraBodyContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -300,6 +313,18 @@ private fun CameraBodyContent(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = state.aspectRatio.label,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (showRatioStrip) Color(0xFF1A1512) else Color(0xFFF5EBDD),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (showRatioStrip) accentColor else Color(0x28FFFFFF))
+                        .clickable { showRatioStrip = !showRatioStrip }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                )
                 IconButton(onClick = onCycleFlash) {
                     val icon = when (state.flashMode) {
                         FlashModeOption.OFF -> Icons.Rounded.FlashOff
@@ -328,53 +353,54 @@ private fun CameraBodyContent(
             }
         }
 
-        // Viewfinder window (matches editable FrameConfig color, thickness, hairline & caption!)
-        val activeFrame = state.effectiveParams.frame
-        val framePadding = when (activeFrame.style) {
-            FrameStyle.NONE -> 0.dp
-            else -> (activeFrame.thickness * 220f).dp.coerceIn(6.dp, 26.dp)
+        // Expandable aspect ratio selector strip
+        AnimatedVisibility(visible = showRatioStrip) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AspectRatioOption.entries.forEach { ratio ->
+                    val selected = ratio == state.aspectRatio
+                    Text(
+                        text = ratio.label,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) Color(0xFF1A1512) else Color(0xFFE6D9C7),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) accentColor else Color(0x28FFFFFF))
+                            .border(
+                                1.dp,
+                                if (selected) accentColor else Color(0x33F5EBDD),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable {
+                                onSelectAspectRatio(ratio)
+                                showRatioStrip = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
         }
-        val frameBottomExtra = when (activeFrame.style) {
-            FrameStyle.INSTANT -> (activeFrame.thickness * 320f + 22f).dp
-            FrameStyle.FILM_BORDER, FrameStyle.MATTE, FrameStyle.FINE_LINE, FrameStyle.ROUNDED ->
-                if (!activeFrame.captionText.isNullOrBlank()) 28.dp else 0.dp
-            FrameStyle.NONE -> 0.dp
-        }
-        val frameBg = if (activeFrame.style == FrameStyle.NONE) Color.Transparent else Color(activeFrame.color.argb)
-        val innerCorner = if (activeFrame.style == FrameStyle.ROUNDED) 18.dp else 10.dp
-        val isDarkFrame = activeFrame.color.argb == 0xFF171513L ||
-            activeFrame.color.argb == 0xFF33261EL ||
-            activeFrame.color.argb == 0xFF28313BL
 
+        // Viewfinder window honoring exact aspect ratio & rich FrameConfig design!
+        val activeFrame = state.effectiveParams.frame
+        val targetAspect = state.aspectRatio.targetWidthOverHeight(isPortrait = true)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(frameBg)
-                .border(2.dp, Color(0xFF473A30), RoundedCornerShape(18.dp)),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = framePadding,
-                        top = framePadding,
-                        end = framePadding,
-                        bottom = framePadding + frameBottomExtra,
-                    )
-                    .then(
-                        if (activeFrame.style != FrameStyle.NONE && activeFrame.innerBorder) {
-                            Modifier.border(
-                                1.dp,
-                                if (isDarkFrame) Color(0x66F0E4D2) else Color(0x331E1812),
-                                RoundedCornerShape(innerCorner),
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
+            FramedViewfinderContainer(
+                frame = activeFrame,
+                modifier = Modifier.aspectRatio(targetAspect, matchHeightConstraintsFirst = targetAspect < 1f),
             ) {
                 CameraPreview(
                     lensFacing = state.lensFacing,
@@ -384,39 +410,65 @@ private fun CameraBodyContent(
                     onImageCaptureReady = { imageCapture = it },
                     onZoomBoundsReady = onZoomBoundsReady,
                     onError = onCameraError,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(innerCorner)),
+                    modifier = Modifier.fillMaxSize(),
                 )
 
-                // Live date stamp preview matching PhotoOverlayRenderer
+                // Live date stamp preview matching PhotoOverlayRenderer (custom fonts, format, size, glow!)
                 if (state.dateStamp.enabled) {
                     val stampAlign = when (state.dateStamp.position) {
                         DateStampPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
                         DateStampPosition.BOTTOM_LEFT -> Alignment.BottomStart
                         DateStampPosition.TOP_RIGHT -> Alignment.TopEnd
                     }
-                    val stampText = remember(state.dateStamp) {
+                    val stampText = remember(
+                        state.dateStamp.style,
+                        state.dateStamp.customDateText,
+                        state.dateStamp.format,
+                    ) {
                         PhotoOverlayRenderer.formatDateStamp(
                             System.currentTimeMillis(),
                             state.dateStamp.style,
                             state.dateStamp.customDateText,
+                            state.dateStamp.format,
                         )
                     }
+                    val stampFontFamily = remember(state.dateStamp.font.id) {
+                        FontManager.resolveComposeFontFamily(context, state.dateStamp.font)
+                    }
+                    val stampColor = Color(state.dateStamp.color.argb).copy(
+                        alpha = state.dateStamp.opacity.coerceIn(0.3f, 1f),
+                    )
+                    val stampFontStyle = if (state.dateStamp.font.id == FontRef.SERIF_ITALIC.id) {
+                        FontStyle.Italic
+                    } else {
+                        FontStyle.Normal
+                    }
+                    val stampStyle = TextStyle(
+                        fontFamily = stampFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = stampFontStyle,
+                        fontSize = (13.5f * state.dateStamp.sizeScale.coerceIn(0.6f, 1.8f)).sp,
+                        letterSpacing = (state.dateStamp.letterSpacing * 14f).sp,
+                        color = stampColor,
+                        shadow = if (state.dateStamp.glow > 0.02f) {
+                            Shadow(
+                                color = stampColor.copy(alpha = state.dateStamp.glow * 0.85f),
+                                offset = Offset.Zero,
+                                blurRadius = 4f + state.dateStamp.glow * 14f,
+                            )
+                        } else null,
+                    )
                     if (state.dateStamp.style == DateStampStyle.CAMCORDER) {
                         Text(
                             text = "PLAY \u25B6",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(state.dateStamp.color.argb),
-                            modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                            style = stampStyle,
+                            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                         )
                     }
                     Text(
                         text = stampText,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.6.sp,
-                        color = Color(state.dateStamp.color.argb),
-                        modifier = Modifier.align(stampAlign).padding(14.dp),
+                        style = stampStyle,
+                        modifier = Modifier.align(stampAlign).padding(12.dp),
                     )
                 }
 
@@ -476,21 +528,6 @@ private fun CameraBodyContent(
                     }
                 }
             }
-
-            // Live frame caption preview in bottom border chin.
-            val caption = activeFrame.captionText?.trim()
-            if (activeFrame.style != FrameStyle.NONE && !caption.isNullOrEmpty()) {
-                Text(
-                    text = caption,
-                    fontFamily = FontFamily.Serif,
-                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                    color = if (isDarkFrame) Color(0xE0F4EADA) else Color(0xD830241A),
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = (framePadding + frameBottomExtra) / 3),
-                )
-            }
         }
 
         if (tuningActive) {
@@ -510,11 +547,11 @@ private fun CameraBodyContent(
                 onDone = onExitTuning,
             )
         } else {
-            // Leatherette bottom deck: dial ruler, shutter controls, swipeable mini shelf
+            // Leatherette bottom deck: slider, shutter controls, swipeable mini shelf
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
@@ -561,7 +598,7 @@ private fun CameraBodyContent(
                     // Tactile shutter button
                     Box(
                         modifier = Modifier
-                            .size(74.dp)
+                            .size(72.dp)
                             .clip(CircleShape)
                             .background(Color(0xFFD8D0C4))
                             .padding(5.dp)
@@ -574,7 +611,7 @@ private fun CameraBodyContent(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(54.dp)
                                 .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
                         )
                     }

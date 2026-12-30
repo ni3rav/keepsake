@@ -1,8 +1,58 @@
 package app.keepsake.camera.pipeline
 
+import app.keepsake.camera.fonts.FontRef
 import kotlinx.serialization.Serializable
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Capture aspect ratios shown identically in the live viewfinder and exported JPEG.
+ * - 4:3 and 3:2 orient with the photo/sensor (3:4 / 2:3 in portrait).
+ * - 16:9 is widescreen cinema landscape; 4:5 and 9:16 are vertical portrait; 1:1 is square.
+ */
+@Serializable
+enum class AspectRatioOption(val label: String) {
+    RATIO_4_3("4:3"),
+    RATIO_3_2("3:2"),
+    RATIO_16_9("16:9"),
+    RATIO_1_1("1:1"),
+    RATIO_4_5("4:5"),
+    RATIO_9_16("9:16"),
+    ;
+
+    fun targetWidthOverHeight(isPortrait: Boolean): Float = when (this) {
+        RATIO_4_3 -> if (isPortrait) 3f / 4f else 4f / 3f
+        RATIO_3_2 -> if (isPortrait) 2f / 3f else 3f / 2f
+        RATIO_16_9 -> 16f / 9f
+        RATIO_1_1 -> 1f
+        RATIO_4_5 -> 4f / 5f
+        RATIO_9_16 -> 9f / 16f
+    }
+}
+
+data class CropRect(val left: Int, val top: Int, val width: Int, val height: Int)
+
+/** Pure JVM center-crop calculator so preview framing and JPEG output match identically. */
+object CropUtils {
+    fun computeCenterCrop(srcWidth: Int, srcHeight: Int, targetAspect: Float): CropRect {
+        if (srcWidth <= 0 || srcHeight <= 0 || targetAspect <= 0f) {
+            return CropRect(0, 0, max(1, srcWidth), max(1, srcHeight))
+        }
+        val srcAspect = srcWidth.toFloat() / srcHeight.toFloat()
+        return if (srcAspect > targetAspect) {
+            // Source is wider than target -> crop left & right.
+            val cropW = (srcHeight * targetAspect).roundToInt().coerceIn(1, srcWidth)
+            val left = (srcWidth - cropW) / 2
+            CropRect(left, 0, cropW, srcHeight)
+        } else {
+            // Source is taller than target -> crop top & bottom.
+            val cropH = (srcWidth / targetAspect).roundToInt().coerceIn(1, srcHeight)
+            val top = (srcHeight - cropH) / 2
+            CropRect(0, top, srcWidth, cropH)
+        }
+    }
+}
 
 @Serializable
 enum class FrameStyle(val label: String) {
@@ -26,13 +76,53 @@ enum class FrameColor(val label: String, val argb: Long) {
 }
 
 @Serializable
+enum class FrameAccentColor(val label: String, val argb: Long?) {
+    AUTO("Auto", null),
+    GOLD("Gold", 0xFFD9B26EL),
+    WHITE("White", 0xFFF5EBDDL),
+    BLACK("Black", 0xFF1F1915L),
+    RUST("Rust", 0xFFC75B39L),
+    SAGE("Sage", 0xFF7B9E83L),
+}
+
+@Serializable
+enum class CaptionColor(val label: String, val argb: Long?) {
+    AUTO("Auto", null),
+    INK("Ink", 0xFF2B2118L),
+    CREAM("Cream", 0xFFF4EADAL),
+    AMBER("Amber", 0xFFD98A3EL),
+    RUST("Rust", 0xFFB84C35L),
+    SLATE("Slate", 0xFF475563L),
+}
+
+@Serializable
+enum class TextAlignOption(val label: String) {
+    LEFT("Left"),
+    CENTER("Center"),
+    RIGHT("Right"),
+}
+
+@Serializable
 data class FrameConfig(
     val style: FrameStyle = FrameStyle.NONE,
     val color: FrameColor = FrameColor.WHITE,
-    val thickness: Float = 0.06f,         // 0.02..0.14 relative to short edge
+    val thickness: Float = 0.06f,         // 0.02..0.16 relative to short edge
+    val bottomChinRatio: Float = 2.6f,    // 1.0..4.5 multiplier for bottom chin (Instant / weighted)
+    val cornerRadius: Float = 0.055f,     // 0.0..0.12 relative to short edge
+    val borderOpacity: Float = 1f,        // 0.25..1.0
+    val accentLineWidth: Float = 0.45f,   // 0.0..1.0 normalized hairline/rule weight
+    val accentLineColor: FrameAccentColor = FrameAccentColor.AUTO,
     val innerBorder: Boolean = true,
-    val sprocketHoles: Boolean = false,
+    val sprocketHoles: Boolean = true,
+    val filmMarkings: Boolean = true,
+    val filmEdgeText: String = "KEEPSAKE 400",
+    val filmFrameNumber: String = "12A",
+    val paperTexture: Float = 0.25f,      // 0.0..1.0 subtle matte grain speckles on border
     val captionText: String? = null,
+    val captionFont: FontRef = FontRef.SERIF_ITALIC,
+    val captionSize: Float = 1.0f,        // 0.6..1.8 multiplier
+    val captionColor: CaptionColor = CaptionColor.AUTO,
+    val captionAlign: TextAlignOption = TextAlignOption.CENTER,
 )
 
 @Serializable
@@ -48,6 +138,8 @@ enum class DateStampColor(val label: String, val argb: Long) {
     RED("Red", 0xFFFF4D3AL),
     CREAM("Cream", 0xFFFFF0D4L),
     GREEN("Green", 0xFF7CEB7AL),
+    WHITE("White", 0xFFFFFFFFL),
+    GOLD("Gold", 0xFFEBC16BL),
 }
 
 @Serializable
@@ -57,12 +149,27 @@ enum class DateStampStyle {
 }
 
 @Serializable
+enum class DateStampFormat(val label: String, val pattern: String) {
+    QUARTZ_SHORT("'26 12 30", "''yy  MM  dd"),
+    DOT_FULL("2026.12.30", "yyyy.MM.dd"),
+    SLASH_DAY("30/12/26", "dd/MM/yy"),
+    MONTH_DAY("DEC 30 '26", "MMM dd ''yy"),
+    CAMCORDER_FULL("DEC 30 2026 23:30", "MMM dd yyyy  HH:mm"),
+}
+
+@Serializable
 data class DateStampConfig(
     val enabled: Boolean = false,
     val customDateText: String? = null,
     val color: DateStampColor = DateStampColor.AMBER,
     val position: DateStampPosition = DateStampPosition.BOTTOM_RIGHT,
     val style: DateStampStyle = DateStampStyle.QUARTZ_DATE,
+    val format: DateStampFormat = DateStampFormat.QUARTZ_SHORT,
+    val font: FontRef = FontRef.MONO,
+    val sizeScale: Float = 1.0f,          // 0.6..1.8
+    val glow: Float = 0.7f,               // 0.0..1.0
+    val opacity: Float = 1.0f,            // 0.3..1.0
+    val letterSpacing: Float = 0.12f,     // 0.0..0.3
 )
 
 @Serializable
@@ -212,6 +319,11 @@ data class CameraLook(
     val defaultDateStamp: DateStampConfig = DateStampConfig(
         enabled = baseParams.defaultDateStamp,
         style = baseParams.defaultDateStyle,
+        format = if (baseParams.defaultDateStyle == DateStampStyle.CAMCORDER) {
+            DateStampFormat.CAMCORDER_FULL
+        } else {
+            DateStampFormat.QUARTZ_SHORT
+        },
     ),
 )
 
@@ -428,7 +540,9 @@ object BuiltInCameras {
                 style = FrameStyle.INSTANT,
                 color = FrameColor.WHITE,
                 thickness = 0.055f,
+                bottomChinRatio = 2.8f,
                 innerBorder = true,
+                paperTexture = 0.25f,
             ),
         ),
     )
@@ -493,6 +607,10 @@ object BuiltInCameras {
                 thickness = 0.06f,
                 innerBorder = true,
                 sprocketHoles = true,
+                filmMarkings = true,
+                filmEdgeText = "SILVER 1920",
+                filmFrameNumber = "08A",
+                paperTexture = 0.4f,
             ),
         ),
     )
@@ -613,8 +731,10 @@ object BuiltInCameras {
             frame = FrameConfig(
                 style = FrameStyle.FINE_LINE,
                 color = FrameColor.IVORY,
-                thickness = 0.04f,
+                thickness = 0.05f,
+                accentLineWidth = 0.5f,
                 innerBorder = true,
+                paperTexture = 0.3f,
             ),
         ),
     )

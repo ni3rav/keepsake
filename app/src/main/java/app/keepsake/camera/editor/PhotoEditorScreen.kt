@@ -11,10 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -131,6 +132,7 @@ fun PhotoEditorScreen(
                 source = base,
                 params = effectiveParams,
                 dateStamp = dateStamp,
+                context = context,
             )
         }.onSuccess { rendered ->
             val old = previewRendered
@@ -150,6 +152,7 @@ fun PhotoEditorScreen(
 
     Scaffold(
         containerColor = Color(0xFF1A1614),
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -186,6 +189,7 @@ fun PhotoEditorScreen(
                                         dateStamp = dateStamp,
                                         takenAtMs = takenAt,
                                         jpegQuality = saveQuality,
+                                        context = context,
                                     )
                                     photos.saveJpeg(exported, takenAt)
                                 }.onSuccess { uri ->
@@ -209,8 +213,7 @@ fun PhotoEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .safeDrawingPadding(),
+                .padding(padding),
         ) {
             Box(
                 modifier = Modifier
