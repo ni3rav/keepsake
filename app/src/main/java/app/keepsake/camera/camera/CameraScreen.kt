@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -36,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.keepsake.camera.pipeline.BuiltInCameras
+import app.keepsake.camera.pipeline.CameraLook
 
 @Composable
 fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
@@ -80,6 +87,8 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
                 CameraContent(
                     state = state,
                     onToggleLens = viewModel::toggleLens,
+                    onSelectLook = viewModel::selectLook,
+                    onIntensityChange = viewModel::setIntensity,
                     onPhotoCaptured = viewModel::onPhotoCaptured,
                     onCameraError = viewModel::onCameraError,
                     modifier = Modifier.fillMaxSize(),
@@ -100,6 +109,8 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
 private fun CameraContent(
     state: CameraUiState,
     onToggleLens: () -> Unit,
+    onSelectLook: (CameraLook) -> Unit,
+    onIntensityChange: (Float) -> Unit,
     onPhotoCaptured: (ByteArray?) -> Unit,
     onCameraError: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -140,34 +151,65 @@ private fun CameraContent(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.background(Color(0xFF1A1614))) {
         CameraPreview(
             lensFacing = state.lensFacing,
+            shaderParams = state.effectiveParams,
             onImageCaptureReady = { imageCapture = it },
             onError = onCameraError,
             modifier = Modifier.fillMaxSize(),
         )
 
-        Row(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .background(Color(0xAA1A1614), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TextButton(onClick = onToggleLens) {
-                Text("Flip", color = Color.White)
-            }
-            Button(
-                onClick = { requestCapture() },
-                enabled = imageCapture != null && !state.isSaving,
-                shape = CircleShape,
-                modifier = Modifier.padding(4.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(if (state.isSaving) "Saving..." else "Shutter")
+                BuiltInCameras.all.forEach { look ->
+                    FilterChip(
+                        selected = look.id == state.selectedLook.id,
+                        onClick = { onSelectLook(look) },
+                        label = { Text(look.name) },
+                    )
+                }
             }
-            Text("")
+
+            Slider(
+                value = state.intensity,
+                onValueChange = onIntensityChange,
+                valueRange = 0f..1f,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onToggleLens) {
+                    Text("Flip", color = Color(0xFFF5EBDD))
+                }
+                Button(
+                    onClick = { requestCapture() },
+                    enabled = imageCapture != null && !state.isSaving,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(state.selectedLook.accentHex),
+                    ),
+                ) {
+                    Text(if (state.isSaving) "Saving..." else "Shutter")
+                }
+                Text(
+                    text = "${(state.intensity * 100).toInt()}%",
+                    color = Color(0xFFF5EBDD),
+                )
+            }
         }
     }
 }

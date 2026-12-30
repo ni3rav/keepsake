@@ -6,6 +6,9 @@ activityCompose = "1.13.1"
 coreKtx = "1.20.0"
 lifecycle = "2.11.1"
 camerax = "1.7.0"
+cameraMedia3Effect = "1.0.0-alpha04"
+media3 = "1.11.2"
+exifinterface = "1.4.2"
 junit = "4.13.2"
 
 [libraries]
@@ -19,6 +22,11 @@ androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.r
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 androidx-camera-extensions = { module = "androidx.camera:camera-extensions", version.ref = "camerax" }
+androidx-camera-effects = { module = "androidx.camera:camera-effects", version.ref = "camerax" }
+androidx-camera-media3-effect = { module = "androidx.camera.media3:media3-effect", version.ref = "cameraMedia3Effect" }
+androidx-media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
+androidx-media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
+androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }

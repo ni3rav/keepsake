@@ -2,9 +2,16 @@ package app.keepsake.camera.camera
 
 import android.app.Application
 import android.net.Uri
+import androidx.camera.core.CameraSelector
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.keepsake.camera.data.PhotoRepository
+import app.keepsake.camera.pipeline.BuiltInCameras
+import app.keepsake.camera.pipeline.CameraLook
+import app.keepsake.camera.pipeline.DateStampConfig
+import app.keepsake.camera.pipeline.EffectiveShaderParams
+import app.keepsake.camera.pipeline.OffscreenPhotoRenderer
+import app.keepsake.camera.pipeline.resolveEffectiveParams
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,14 +20,19 @@ import kotlinx.coroutines.launch
 
 data class CameraUiState(
     val lensFacing: Int = CameraLens.BACK.lensFacing,
+    val selectedLook: CameraLook = BuiltInCameras.GOLDEN_SUMMER,
+    val intensity: Float = 1f,
     val isSaving: Boolean = false,
     val lastSavedUri: Uri? = null,
     val message: String? = null,
-)
+) {
+    val effectiveParams: EffectiveShaderParams
+        get() = resolveEffectiveParams(selectedLook.baseParams, intensity)
+}
 
 enum class CameraLens(val lensFacing: Int) {
-    BACK(androidx.camera.core.CameraSelector.LENS_FACING_BACK),
-    FRONT(androidx.camera.core.CameraSelector.LENS_FACING_FRONT),
+    BACK(CameraSelector.LENS_FACING_BACK),
+    FRONT(CameraSelector.LENS_FACING_FRONT),
 }
 
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
@@ -41,19 +53,46 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** A null byte array represents a failed camera capture. */
-    fun onPhotoCaptured(jpeg: ByteArray?) {
-        if (jpeg == null) {
+    fun selectLook(look: CameraLook) {
+        _uiState.update { it.copy(selectedLook = look) }
+    }
+
+    fun setIntensity(value: Float) {
+        _uiState.update { it.copy(intensity = value.coerceIn(0f, 1f)) }
+    }
+
+    /** Captures raw JPEG bytes, applies the active shader offscreen, and saves to Pictures/Keepsake. */
+    fun onPhotoCaptured(rawJpeg: ByteArray?) {
+        if (rawJpeg == null) {
             _uiState.update { it.copy(message = "Could not take photo") }
             return
         }
-        if (_uiState.value.isSaving) return
+        val snapshot = _uiState.value
+        if (snapshot.isSaving) return
         _uiState.update { it.copy(isSaving = true) }
+        val takenAt = System.currentTimeMillis()
+        val mirrorFront = snapshot.lensFacing == CameraLens.FRONT.lensFacing
         viewModelScope.launch {
-            runCatching { photos.saveJpeg(jpeg) }
+            runCatching {
+                val processed = OffscreenPhotoRenderer.renderJpeg(
+                    sourceJpeg = rawJpeg,
+                    params = snapshot.effectiveParams,
+                    dateStamp = DateStampConfig(
+                        enabled = snapshot.selectedLook.baseParams.defaultDateStamp,
+                        style = snapshot.selectedLook.baseParams.defaultDateStyle,
+                    ),
+                    takenAtMs = takenAt,
+                    mirrorHorizontally = mirrorFront,
+                )
+                photos.saveJpeg(processed, takenAt)
+            }
                 .onSuccess { uri ->
                     _uiState.update {
-                        it.copy(isSaving = false, lastSavedUri = uri, message = "Saved to Pictures/Keepsake")
+                        it.copy(
+                            isSaving = false,
+                            lastSavedUri = uri,
+                            message = "Saved to Pictures/Keepsake",
+                        )
                     }
                 }
                 .onFailure {

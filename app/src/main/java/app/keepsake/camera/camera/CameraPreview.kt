@@ -1,31 +1,45 @@
 package app.keepsake.camera.camera
 
+import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.media3.effect.Media3Effect
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.util.UnstableApi
+import app.keepsake.camera.pipeline.EffectiveShaderParams
+import app.keepsake.camera.pipeline.KeepsakeGlEffect
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicReference
 
+@OptIn(UnstableApi::class)
 @Composable
 fun CameraPreview(
     lensFacing: Int,
+    shaderParams: EffectiveShaderParams,
     onImageCaptureReady: (ImageCapture?) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val paramsRef = remember { AtomicReference(shaderParams) }
+    val glEffect = remember { KeepsakeGlEffect(paramsRef) }
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -33,38 +47,67 @@ fun CameraPreview(
         }
     }
 
+    LaunchedEffect(shaderParams) {
+        paramsRef.set(shaderParams)
+    }
+
     DisposableEffect(lifecycleOwner, lensFacing) {
         var disposed = false
         var provider: ProcessCameraProvider? = null
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        val media3Effect = Media3Effect(
+            context,
+            CameraEffect.PREVIEW,
+            mainExecutor,
+        ) { error ->
+            if (!disposed) {
+                onError(error.message ?: "Preview filter unavailable")
+            }
+        }
+        media3Effect.setEffects(listOf(glEffect))
+
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener(
             {
-                if (disposed) return@addListener
+                if (disposed) {
+                    media3Effect.close()
+                    return@addListener
+                }
                 try {
                     val cameraProvider = future.get()
                     provider = cameraProvider
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
-                    val imageCapture = ImageCapture.Builder().build()
+                    val displayRotation = previewView.display?.rotation ?: Surface.ROTATION_0
+                    val imageCapture = ImageCapture.Builder()
+                        .setTargetRotation(displayRotation)
+                        .build()
                     val selector = CameraSelector.Builder()
                         .requireLensFacing(lensFacing)
                         .build()
+                    val useCaseGroup = UseCaseGroup.Builder()
+                        .addUseCase(preview)
+                        .addUseCase(imageCapture)
+                        .addEffect(media3Effect)
+                        .build()
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+                    cameraProvider.bindToLifecycle(lifecycleOwner, selector, useCaseGroup)
                     onImageCaptureReady(imageCapture)
                 } catch (e: Exception) {
+                    media3Effect.close()
                     onImageCaptureReady(null)
                     onError("Camera unavailable")
                 }
             },
-            ContextCompat.getMainExecutor(context),
+            mainExecutor,
         )
 
         onDispose {
             disposed = true
             onImageCaptureReady(null)
             provider?.unbindAll()
+            media3Effect.close()
         }
     }
 
