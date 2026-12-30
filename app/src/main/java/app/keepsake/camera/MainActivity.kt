@@ -7,15 +7,28 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.keepsake.camera.camera.CameraScreen
@@ -25,6 +38,8 @@ import app.keepsake.camera.ui.GalleryScreen
 import app.keepsake.camera.ui.SettingsScreen
 import app.keepsake.camera.ui.ShelfScreen
 import app.keepsake.camera.ui.WelcomeScreen
+import app.keepsake.camera.update.ReleaseInfo
+import app.keepsake.camera.update.UpdateChecker
 import kotlinx.coroutines.launch
 
 object Keepsake {
@@ -59,8 +74,32 @@ class MainActivity : ComponentActivity() {
                 val state by cameraViewModel.uiState.collectAsStateWithLifecycle()
                 val scope = rememberCoroutineScope()
 
+                val context = LocalContext.current
+                val updater = remember {
+                    UpdateChecker(context.applicationContext, AppConfig.GITHUB_REPO, AppConfig.VERSION_NAME)
+                }
+
                 var route by remember { mutableStateOf<AppRoute>(AppRoute.Shelf) }
                 var welcomeOverride by remember { mutableStateOf(false) }
+                var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+                var updateStatusText by remember { mutableStateOf<String?>(null) }
+                var isCheckingUpdates by remember { mutableStateOf(false) }
+                var isDownloadingUpdate by remember { mutableStateOf(false) }
+                var downloadProgress by remember { mutableFloatStateOf(0f) }
+                var downloadError by remember { mutableStateOf<String?>(null) }
+
+                // Silent daily update check on launch (fails silently when offline).
+                LaunchedEffect(state.settingsLoaded) {
+                    if (!state.settingsLoaded) return@LaunchedEffect
+                    val now = System.currentTimeMillis()
+                    if (now - state.settings.lastUpdateCheckMs >= AppConfig.UPDATE_CHECK_INTERVAL_MS) {
+                        cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
+                        val found = updater.checkLatestRelease()
+                        if (found != null) {
+                            availableRelease = found
+                        }
+                    }
+                }
 
                 val photoPicker = rememberLauncherForActivityResult(
                     ActivityResultContracts.PickVisualMedia(),
@@ -113,16 +152,35 @@ class MainActivity : ComponentActivity() {
                         )
                         AppRoute.Settings -> SettingsScreen(
                             settings = state.settings,
-                            versionName = BuildConfigVersion.VERSION_NAME,
-                            versionCode = BuildConfigVersion.VERSION_CODE,
-                            updateStatusText = null,
-                            isCheckingUpdates = false,
+                            versionName = AppConfig.VERSION_NAME,
+                            versionCode = AppConfig.VERSION_CODE,
+                            updateStatusText = updateStatusText,
+                            isCheckingUpdates = isCheckingUpdates,
                             onUpdateSettings = { updated ->
                                 scope.launch {
                                     cameraViewModel.store.updateSettings { updated }
                                 }
                             },
-                            onCheckForUpdates = {},
+                            onCheckForUpdates = {
+                                scope.launch {
+                                    isCheckingUpdates = true
+                                    updateStatusText = null
+                                    val now = System.currentTimeMillis()
+                                    cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
+                                    val found = updater.checkLatestRelease()
+                                    isCheckingUpdates = false
+                                    if (found != null) {
+                                        availableRelease = found
+                                        updateStatusText = "Update ${found.versionName} is available."
+                                    } else {
+                                        updateStatusText = if (AppConfig.GITHUB_REPO == "owner/keepsake") {
+                                            "Updater repo not configured yet."
+                                        } else {
+                                            "You're up to date (or offline)."
+                                        }
+                                    }
+                                }
+                            },
                             onShowWelcome = { route = AppRoute.Welcome },
                             onBack = { route = AppRoute.Shelf },
                         )
@@ -144,14 +202,62 @@ class MainActivity : ComponentActivity() {
                         AppRoute.Welcome -> Unit
                     }
                 }
+
+                availableRelease?.let { release ->
+                    AlertDialog(
+                        onDismissRequest = { if (!isDownloadingUpdate) availableRelease = null },
+                        title = { Text("Update available: v${release.versionName}") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(release.notes)
+                                if (isDownloadingUpdate) {
+                                    LinearProgressIndicator(
+                                        progress = { downloadProgress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                downloadError?.let { err ->
+                                    Text(err, color = Color(0xFFE05E4E), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                enabled = !isDownloadingUpdate,
+                                onClick = {
+                                    isDownloadingUpdate = true
+                                    downloadError = null
+                                    downloadProgress = 0f
+                                    scope.launch {
+                                        updater.downloadAndVerify(release) { p ->
+                                            downloadProgress = p
+                                        }.onSuccess { apk ->
+                                            isDownloadingUpdate = false
+                                            availableRelease = null
+                                            updater.launchInstaller(apk)
+                                        }.onFailure { err ->
+                                            isDownloadingUpdate = false
+                                            downloadError = err.message ?: "Download failed"
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text(if (isDownloadingUpdate) "Downloading..." else "Download & install")
+                            }
+                        },
+                        dismissButton = {
+                            OutlinedButton(
+                                enabled = !isDownloadingUpdate,
+                                onClick = { availableRelease = null },
+                            ) {
+                                Text("Later")
+                            }
+                        },
+                    )
+                }
             }
         }
     }
-}
-
-private object BuildConfigVersion {
-    const val VERSION_NAME = "0.1.0"
-    const val VERSION_CODE = 1
 }
 
 @Composable

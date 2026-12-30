@@ -12,7 +12,7 @@ Usage: ./build.sh <command>
 
 Commands:
   debug     Build the debug APK into ./dist/keepsake-debug.apk
-  release   Build the release APK into ./dist/
+  release   Build the release APK into ./dist/ (signed when KEEPSAKE_KEYSTORE_* env vars are set)
   test      Run the unit tests
   lint      Run Android lint on the debug variant
 EOF
@@ -48,6 +48,21 @@ fi
 
 mkdir -p "$ROOT/dist"
 
+EXTRA_ARGS=()
+if [[ "$COMMAND" == "release" && -n "${KEEPSAKE_KEYSTORE_PATH:-}" ]]; then
+    if [[ ! -f "$KEEPSAKE_KEYSTORE_PATH" ]]; then
+        echo "Keystore not found: $KEEPSAKE_KEYSTORE_PATH" >&2
+        exit 1
+    fi
+    EXTRA_ARGS+=(
+        -v "$KEEPSAKE_KEYSTORE_PATH:/run/secrets/keepsake.jks:ro"
+        -e "KEEPSAKE_KEYSTORE_PATH=/run/secrets/keepsake.jks"
+        -e "KEEPSAKE_KEYSTORE_PASSWORD=${KEEPSAKE_KEYSTORE_PASSWORD:-}"
+        -e "KEEPSAKE_KEY_ALIAS=${KEEPSAKE_KEY_ALIAS:-}"
+        -e "KEEPSAKE_KEY_PASSWORD=${KEEPSAKE_KEY_PASSWORD:-}"
+    )
+fi
+
 run_in_container() {
     podman run --rm \
         --userns=keep-id \
@@ -59,6 +74,7 @@ run_in_container() {
         -e GRADLE_USER_HOME=/gradle-cache \
         -e ANDROID_USER_HOME=/gradle-cache/.android \
         -e GRADLE_OPTS="-Dorg.gradle.daemon=false" \
+        "${EXTRA_ARGS[@]}" \
         "$IMAGE" \
         "$@"
 }
@@ -77,6 +93,11 @@ case "$COMMAND" in
             exit 1
         fi
         cp "$APK" "$ROOT/dist/keepsake-release.apk"
+        cp "$APK" "$ROOT/dist/keepsake.apk"
+        if command -v sha256sum >/dev/null 2>&1; then
+            (cd "$ROOT/dist" && sha256sum keepsake.apk > keepsake.apk.sha256)
+            echo "SHA-256: $ROOT/dist/keepsake.apk.sha256"
+        fi
         echo "APK: $ROOT/dist/keepsake-release.apk"
         ;;
     test)

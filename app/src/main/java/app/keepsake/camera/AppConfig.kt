@@ -1,0 +1,14 @@
+package app.keepsake.camera
+
+/** Central release configuration constants. */
+object AppConfig {
+    /**
+     * Public GitHub repository checked for app updates, formatted as "owner/repo".
+     * Each release should use tag `vX.Y.Z` and attach `keepsake.apk` and `keepsake.apk.sha256`.
+     */
+    const val GITHUB_REPO = "owner/keepsake"
+
+    const val VERSION_NAME = "0.1.0"
+    const val VERSION_CODE = 1
+    const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+}
