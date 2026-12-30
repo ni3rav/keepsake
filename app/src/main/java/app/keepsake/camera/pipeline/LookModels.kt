@@ -1,7 +1,13 @@
 package app.keepsake.camera.pipeline
 
 import app.keepsake.camera.fonts.FontRef
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -54,86 +60,44 @@ object CropUtils {
     }
 }
 
-@Serializable
+/** Backward-compatible serializer mapping removed legacy styles cleanly to [FrameStyle.INSTANT]. */
+object FrameStyleSerializer : KSerializer<FrameStyle> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("FrameStyle", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: FrameStyle) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): FrameStyle = when (decoder.decodeString()) {
+        "NONE" -> FrameStyle.NONE
+        else -> FrameStyle.INSTANT
+    }
+}
+
+@Serializable(with = FrameStyleSerializer::class)
 enum class FrameStyle(val label: String) {
-    NONE("None"),
+    NONE("Off"),
     INSTANT("Instant"),
-    FILM_BORDER("Film"),
-    MATTE("Matte"),
-    FINE_LINE("Line"),
-    ROUNDED("Rounded"),
 }
 
 @Serializable
 enum class FrameColor(val label: String, val argb: Long) {
-    WHITE("White", 0xFFF8F5EEL),
-    IVORY("Ivory", 0xFFEFE4D0L),
+    WHITE("White", 0xFFF7F2E8L),
+    IVORY("Ivory", 0xFFEDE0C8L),
     KRAFT("Kraft", 0xFFC5A680L),
     SAGE("Sage", 0xFFD2D8CAL),
     DUST_ROSE("Rose", 0xFFEAD7D1L),
-    OBSIDIAN("Black", 0xFF171513L),
+    OBSIDIAN("Black", 0xFF191614L),
     ESPRESSO("Espresso", 0xFF33261EL),
     SLATE("Slate", 0xFF28313BL),
     BURGUNDY("Wine", 0xFF4A2528L),
 }
 
 @Serializable
-enum class AccentLineStyle(val label: String) {
-    SOLID("Solid"),
-    DOUBLE("Double"),
-    DASHED("Dashed"),
-}
-
-@Serializable
-enum class FrameAccentColor(val label: String, val argb: Long?) {
-    AUTO("Auto", null),
-    GOLD("Gold", 0xFFD9B26EL),
-    WHITE("White", 0xFFF5EBDDL),
-    BLACK("Black", 0xFF1F1915L),
-    RUST("Rust", 0xFFC75B39L),
-    SAGE("Sage", 0xFF7B9E83L),
-}
-
-@Serializable
-enum class CaptionColor(val label: String, val argb: Long?) {
-    AUTO("Auto", null),
-    INK("Ink", 0xFF2B2118L),
-    CREAM("Cream", 0xFFF4EADAL),
-    AMBER("Amber", 0xFFD98A3EL),
-    RUST("Rust", 0xFFB84C35L),
-    SLATE("Slate", 0xFF475563L),
-}
-
-@Serializable
-enum class TextAlignOption(val label: String) {
-    LEFT("Left"),
-    CENTER("Center"),
-    RIGHT("Right"),
-}
-
-@Serializable
 data class FrameConfig(
     val style: FrameStyle = FrameStyle.NONE,
     val color: FrameColor = FrameColor.WHITE,
-    val thickness: Float = 0.06f,         // 0.02..0.18 relative to short edge
-    val bottomChinRatio: Float = 2.6f,    // 1.0..4.5 multiplier for weighted bottom chin
-    val cornerRadius: Float = 0.0f,       // 0.0..0.14 relative to short edge (works on ALL styles)
-    val borderOpacity: Float = 1f,        // 0.25..1.0 blended cleanly over warm dark backdrop
-    val accentLineWidth: Float = 0.45f,   // 0.0..1.0 normalized hairline/rule weight
-    val accentLineStyle: AccentLineStyle = AccentLineStyle.SOLID,
-    val accentLineColor: FrameAccentColor = FrameAccentColor.AUTO,
-    val innerBorder: Boolean = true,
-    val innerShadow: Float = 0.45f,       // 0.0..1.0 recessed well depth shadow
-    val sprocketHoles: Boolean = true,
-    val filmMarkings: Boolean = true,
-    val filmEdgeText: String = "KEEPSAKE 400",
-    val filmFrameNumber: String = "12A",
-    val paperTexture: Float = 0.25f,      // 0.0..1.0 tactile cotton rag grain & fibers
-    val captionText: String? = null,
-    val captionFont: FontRef = FontRef.SERIF_ITALIC,
-    val captionSize: Float = 1.0f,        // 0.6..1.8 multiplier
-    val captionColor: CaptionColor = CaptionColor.AUTO,
-    val captionAlign: TextAlignOption = TextAlignOption.CENTER,
+    val thickness: Float = 0.058f,        // 0.02..0.16 relative to short edge
+    val bottomChinRatio: Float = 2.8f,      // 1.5..4.5 multiplier for weighted Instant chin
+    val paperTexture: Float = 0.55f,        // 0.0..1.0 archival cotton-rag grain & fibers
+    val innerShadow: Float = 0.5f,          // 0.0..1.0 recessed photo-well shadow
+    val borderOpacity: Float = 1f,          // 0.35..1.0 blended over warm dark backdrop
 )
 
 @Serializable
@@ -551,9 +515,9 @@ object BuiltInCameras {
                 style = FrameStyle.INSTANT,
                 color = FrameColor.WHITE,
                 thickness = 0.055f,
-                bottomChinRatio = 2.8f,
-                innerBorder = true,
-                paperTexture = 0.25f,
+                bottomChinRatio = 2.9f,
+                paperTexture = 0.55f,
+                innerShadow = 0.5f,
             ),
         ),
     )
@@ -613,15 +577,12 @@ object BuiltInCameras {
             dust = 0.72f,
             scratches = 0.78f,
             frame = FrameConfig(
-                style = FrameStyle.FILM_BORDER,
+                style = FrameStyle.INSTANT,
                 color = FrameColor.OBSIDIAN,
                 thickness = 0.06f,
-                innerBorder = true,
-                sprocketHoles = true,
-                filmMarkings = true,
-                filmEdgeText = "SILVER 1920",
-                filmFrameNumber = "08A",
-                paperTexture = 0.4f,
+                bottomChinRatio = 2.6f,
+                paperTexture = 0.72f,
+                innerShadow = 0.6f,
             ),
         ),
     )
@@ -740,12 +701,12 @@ object BuiltInCameras {
             vignette = 0.16f,
             bloom = 0.22f,
             frame = FrameConfig(
-                style = FrameStyle.FINE_LINE,
+                style = FrameStyle.INSTANT,
                 color = FrameColor.IVORY,
-                thickness = 0.05f,
-                accentLineWidth = 0.5f,
-                innerBorder = true,
-                paperTexture = 0.3f,
+                thickness = 0.052f,
+                bottomChinRatio = 2.5f,
+                paperTexture = 0.6f,
+                innerShadow = 0.42f,
             ),
         ),
     )

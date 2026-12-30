@@ -4,10 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -16,13 +16,15 @@ import app.keepsake.camera.fonts.FontRef
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Renders resolution-independent editable frames, film markings, paper texture, captions, and
- * customizable vintage date stamps using built-in, imported, or Google Fonts.
+ * Renders resolution-independent Instant print frames (with rich archival cotton-rag paper
+ * texture, subtle aging edge vignette, and recessed well shadow) and customizable date stamps.
  * Shares exact proportional geometry with live viewfinder preview via [FrameLayoutMath].
  */
 object PhotoOverlayRenderer {
@@ -54,8 +56,8 @@ object PhotoOverlayRenderer {
         } else {
             source
         }
-        return if (frame.style != FrameStyle.NONE) {
-            applyFrame(withStamp, frame, context).also {
+        return if (frame.style == FrameStyle.INSTANT) {
+            applyInstantFrame(withStamp, frame).also {
                 if (withStamp !== source && withStamp !== it) withStamp.recycle()
             }
         } else {
@@ -155,79 +157,7 @@ object PhotoOverlayRenderer {
         return lum < 128.0
     }
 
-    private fun resolveAccentColor(frame: FrameConfig, darkBg: Boolean): Int {
-        return frame.accentLineColor.argb?.toInt()
-            ?: if (darkBg) Color.argb(185, 240, 228, 210) else Color.argb(150, 38, 30, 22)
-    }
-
-    private fun makeAccentPaint(color: Int, strokeWidth: Float, style: AccentLineStyle): Paint {
-        return Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            this.style = Paint.Style.STROKE
-            this.strokeWidth = strokeWidth
-            if (style == AccentLineStyle.DASHED) {
-                pathEffect = DashPathEffect(floatArrayOf(strokeWidth * 4.2f, strokeWidth * 2.8f), 0f)
-            }
-        }
-    }
-
-    private fun drawStyledRoundRect(
-        canvas: Canvas,
-        rect: RectF,
-        radius: Float,
-        color: Int,
-        strokeWidth: Float,
-        lineStyle: AccentLineStyle,
-        doubleGap: Float,
-    ) {
-        val paint = makeAccentPaint(color, strokeWidth, lineStyle)
-        canvas.drawRoundRect(rect, radius, radius, paint)
-        if (lineStyle == AccentLineStyle.DOUBLE) {
-            val outer = RectF(
-                rect.left - doubleGap,
-                rect.top - doubleGap,
-                rect.right + doubleGap,
-                rect.bottom + doubleGap,
-            )
-            paint.strokeWidth = max(1f, strokeWidth * 0.55f)
-            canvas.drawRoundRect(outer, radius + doubleGap * 0.6f, radius + doubleGap * 0.6f, paint)
-        }
-    }
-
-    private fun drawInnerWellShadow(
-        canvas: Canvas,
-        photoRect: RectF,
-        innerRadius: Float,
-        shadowDepth: Float,
-        strength: Float,
-    ) {
-        val k = strength.coerceIn(0f, 1f)
-        if (k < 0.02f || shadowDepth <= 0.5f) return
-        val topAlpha = (140f * k).roundToInt().coerceIn(0, 200)
-        val sideAlpha = (95f * k).roundToInt().coerceIn(0, 150)
-
-        val clipPath = Path().apply { addRoundRect(photoRect, innerRadius, innerRadius, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        val topPaint = Paint().apply {
-            shader = LinearGradient(
-                photoRect.left, photoRect.top, photoRect.left, photoRect.top + shadowDepth,
-                Color.argb(topAlpha, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP,
-            )
-        }
-        val leftPaint = Paint().apply {
-            shader = LinearGradient(
-                photoRect.left, photoRect.top, photoRect.left + shadowDepth, photoRect.top,
-                Color.argb(sideAlpha, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawRect(RectF(photoRect.left, photoRect.top, photoRect.right, photoRect.top + shadowDepth), topPaint)
-        canvas.drawRect(RectF(photoRect.left, photoRect.top, photoRect.left + shadowDepth, photoRect.bottom), leftPaint)
-        canvas.restore()
-    }
-
-    private fun applyFrame(source: Bitmap, frame: FrameConfig, context: Context?): Bitmap {
+    private fun applyInstantFrame(source: Bitmap, frame: FrameConfig): Bitmap {
         val w = source.width.toFloat()
         val h = source.height.toFloat()
         val minDim = minOf(w, h)
@@ -235,13 +165,8 @@ object PhotoOverlayRenderer {
         val outW = geo.totalWidth.roundToInt().coerceAtLeast(1)
         val outH = geo.totalHeight.roundToInt().coerceAtLeast(1)
 
-        // Blend semi-transparent frames over warm dark table color (matches live preview 1:1).
-        val rawBg = frame.color.argb.toInt()
-        val bgColor = FrameLayoutMath.compositeOverBackdrop(rawBg, frame.borderOpacity)
+        val bgColor = FrameLayoutMath.compositeOverBackdrop(frame.color.argb.toInt(), frame.borderOpacity)
         val darkBg = isDarkColor(bgColor)
-        val accentColor = resolveAccentColor(frame, darkBg)
-        val strokeW = geo.strokeWidth
-        val doubleGap = max(strokeW * 2.1f, minDim * 0.008f)
 
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -250,201 +175,55 @@ object PhotoOverlayRenderer {
 
         val frameBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
         canvas.drawRoundRect(outerRect, geo.outerRadius, geo.outerRadius, frameBgPaint)
-        drawPaperTexture(canvas, outW, outH, frame.paperTexture, darkBg, geo.outerRadius)
 
+        // Rich archival Instant paper texture (radial edge tint + fine/coarse grain + cotton fibers).
+        drawInstantPaperTexture(canvas, outW, outH, frame.paperTexture, darkBg, geo.outerRadius)
+
+        // Subtle outer physical print rim.
+        val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (darkBg) Color.argb(46, 255, 255, 255) else Color.argb(40, 42, 30, 18)
+            style = Paint.Style.STROKE
+            strokeWidth = max(2f, minDim * 0.0028f)
+        }
+        canvas.drawRoundRect(RectF(1f, 1f, outW - 1f, outH - 1f), geo.outerRadius, geo.outerRadius, edgePaint)
+
+        // Photo window.
         val photoRect = RectF(geo.photoLeft, geo.photoTop, geo.photoRight, geo.photoBottom)
-        val photoClip = Path().apply {
-            addRoundRect(photoRect, geo.innerRadius, geo.innerRadius, Path.Direction.CW)
-        }
-
-        // Style-specific background chrome BEHIND photo window.
-        when (frame.style) {
-            FrameStyle.INSTANT -> {
-                val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (darkBg) Color.argb(46, 255, 255, 255) else Color.argb(42, 40, 30, 20)
-                    style = Paint.Style.STROKE
-                    strokeWidth = max(2f, minDim * 0.003f)
-                }
-                canvas.drawRoundRect(RectF(1f, 1f, outW - 1f, outH - 1f), geo.outerRadius, geo.outerRadius, edgePaint)
-            }
-
-            FrameStyle.MATTE -> {
-                val bevel = geo.bevelDepth
-                val outerBevel = RectF(
-                    photoRect.left - bevel,
-                    photoRect.top - bevel,
-                    photoRect.right + bevel,
-                    photoRect.bottom + bevel,
-                )
-                val bevelRad = geo.innerRadius + bevel * 0.45f
-                val bevelHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (darkBg) Color.argb(135, 235, 224, 204) else Color.argb(215, 255, 252, 245)
-                }
-                val bevelShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (darkBg) Color.argb(165, 0, 0, 0) else Color.argb(115, 48, 36, 26)
-                }
-                canvas.drawRoundRect(outerBevel, bevelRad, bevelRad, bevelHighlight)
-                val triPath = Path().apply {
-                    moveTo(outerBevel.left, outerBevel.bottom)
-                    lineTo(outerBevel.right, outerBevel.bottom)
-                    lineTo(outerBevel.right, outerBevel.top)
-                    lineTo(photoRect.right, photoRect.top)
-                    lineTo(photoRect.right, photoRect.bottom)
-                    lineTo(photoRect.left, photoRect.bottom)
-                    close()
-                }
-                canvas.drawPath(triPath, bevelShadow)
-                if (frame.innerBorder && frame.accentLineWidth > 0.02f) {
-                    drawStyledRoundRect(canvas, outerBevel, bevelRad, accentColor, strokeW, frame.accentLineStyle, doubleGap)
-                }
-                val outerRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (darkBg) Color.argb(55, 255, 255, 255) else Color.argb(55, 30, 22, 16)
-                    style = Paint.Style.STROKE
-                    strokeWidth = max(2f, minDim * 0.0035f)
-                }
-                canvas.drawRoundRect(RectF(1f, 1f, outW - 1f, outH - 1f), geo.outerRadius, geo.outerRadius, outerRim)
-            }
-
-            FrameStyle.ROUNDED -> {
-                if (frame.innerShadow > 0.02f) {
-                    val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.argb(((if (darkBg) 135 else 68) * frame.innerShadow.coerceIn(0f, 1f)).roundToInt(), 0, 0, 0)
-                    }
-                    val dropOff = max(2f, minDim * 0.009f)
-                    val dropRect = RectF(
-                        photoRect.left + dropOff * 0.6f,
-                        photoRect.top + dropOff,
-                        photoRect.right + dropOff * 0.6f,
-                        photoRect.bottom + dropOff,
-                    )
-                    canvas.drawRoundRect(dropRect, geo.innerRadius, geo.innerRadius, dropPaint)
-                }
-            }
-
-            FrameStyle.FILM_BORDER -> {
-                val railColor = if (darkBg) Color.argb(72, 255, 240, 210) else Color.argb(65, 40, 30, 20)
-                val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = railColor
-                    style = Paint.Style.STROKE
-                    strokeWidth = max(1.5f, minDim * 0.0024f)
-                }
-                canvas.drawLine(photoRect.left - geo.railOffset, photoRect.top, photoRect.left - geo.railOffset, photoRect.bottom, railPaint)
-                canvas.drawLine(photoRect.right + geo.railOffset, photoRect.top, photoRect.right + geo.railOffset, photoRect.bottom, railPaint)
-
-                if (frame.sprocketHoles) {
-                    val holePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (darkBg) Color.argb(235, 245, 236, 222) else Color.argb(215, 26, 20, 16)
-                    }
-                    val holeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (darkBg) Color.argb(90, 0, 0, 0) else Color.argb(80, 255, 255, 255)
-                        style = Paint.Style.STROKE
-                        strokeWidth = max(1f, minDim * 0.002f)
-                    }
-                    val railW = max(1f, photoRect.left - geo.railOffset)
-                    val leftX = (railW - geo.holeWidth) / 2f
-                    val rightX = photoRect.right + geo.railOffset + (railW - geo.holeWidth) / 2f
-                    var y = photoRect.top + geo.holeHeight * 0.28f
-                    val holeRad = geo.holeWidth * 0.22f
-                    while (y + geo.holeHeight <= photoRect.bottom - geo.holeHeight * 0.08f) {
-                        val lr = RectF(leftX, y, leftX + geo.holeWidth, y + geo.holeHeight)
-                        val rr = RectF(rightX, y, rightX + geo.holeWidth, y + geo.holeHeight)
-                        canvas.drawRoundRect(lr, holeRad, holeRad, holePaint)
-                        canvas.drawRoundRect(lr, holeRad, holeRad, holeStroke)
-                        canvas.drawRoundRect(rr, holeRad, holeRad, holePaint)
-                        canvas.drawRoundRect(rr, holeRad, holeRad, holeStroke)
-                        y += geo.holeStep
-                    }
-                }
-            }
-
-            FrameStyle.FINE_LINE, FrameStyle.NONE -> Unit
-        }
-
-        // Draw photo cleanly clipped to innerRadius (works across EVERY frame style!).
-        canvas.save()
-        canvas.clipPath(photoClip)
         canvas.drawBitmap(source, geo.photoLeft, geo.photoTop, null)
-        canvas.restore()
 
-        // Inner recessed well shadow (works across every style, dialed by innerShadow!).
-        drawInnerWellShadow(canvas, photoRect, geo.innerRadius, geo.shadowDepth, frame.innerShadow)
-
-        // Style-specific foreground accent overlays.
-        when (frame.style) {
-            FrameStyle.INSTANT, FrameStyle.FILM_BORDER -> {
-                if (frame.innerBorder && frame.accentLineWidth > 0.02f) {
-                    drawStyledRoundRect(canvas, photoRect, geo.innerRadius, accentColor, strokeW, frame.accentLineStyle, doubleGap)
-                }
+        // Recessed Polaroid well shadow (top + left inner gradients + subtle lower-edge lip).
+        val kS = frame.innerShadow.coerceIn(0f, 1f)
+        if (kS > 0.02f && geo.shadowDepth > 0.5f) {
+            val topAlpha = (145f * kS).roundToInt().coerceIn(0, 210)
+            val sideAlpha = (100f * kS).roundToInt().coerceIn(0, 160)
+            val topShadow = Paint().apply {
+                shader = LinearGradient(
+                    photoRect.left, photoRect.top, photoRect.left, photoRect.top + geo.shadowDepth,
+                    Color.argb(topAlpha, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                )
             }
-
-            FrameStyle.FINE_LINE -> {
-                if (frame.accentLineWidth > 0.02f) {
-                    val m = geo.outerRuleMargin
-                    val ruleRect = RectF(m, m, outW - m, outH - m)
-                    drawStyledRoundRect(canvas, ruleRect, geo.outerRadius * 0.6f, accentColor, strokeW * 1.15f, frame.accentLineStyle, doubleGap)
-                }
-                if (frame.innerBorder) {
-                    val tickPaint = makeAccentPaint(accentColor, max(1.2f, strokeW * 1.15f), AccentLineStyle.SOLID)
-                    val tick = max(12f, minDim * 0.044f)
-                    val gap = max(4f, minOf(geo.sidePad, geo.topPad) * 0.14f)
-                    val l = photoRect.left - gap
-                    val t = photoRect.top - gap
-                    val r = photoRect.right + gap
-                    val b = photoRect.bottom + gap
-                    canvas.drawLine(l, t, l + tick, t, tickPaint)
-                    canvas.drawLine(l, t, l, t + tick, tickPaint)
-                    canvas.drawLine(r, t, r - tick, t, tickPaint)
-                    canvas.drawLine(r, t, r, t + tick, tickPaint)
-                    canvas.drawLine(l, b, l + tick, b, tickPaint)
-                    canvas.drawLine(l, b, l, b - tick, tickPaint)
-                    canvas.drawLine(r, b, r - tick, b, tickPaint)
-                    canvas.drawLine(r, b, r, b - tick, tickPaint)
-                }
+            val leftShadow = Paint().apply {
+                shader = LinearGradient(
+                    photoRect.left, photoRect.top, photoRect.left + geo.shadowDepth, photoRect.top,
+                    Color.argb(sideAlpha, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                )
             }
-
-            FrameStyle.ROUNDED -> {
-                if (frame.innerBorder && frame.accentLineWidth > 0.02f) {
-                    drawStyledRoundRect(canvas, photoRect, geo.innerRadius, accentColor, strokeW * 1.25f, frame.accentLineStyle, doubleGap)
-                }
-            }
-
-            FrameStyle.MATTE, FrameStyle.NONE -> Unit
+            canvas.drawRect(RectF(photoRect.left, photoRect.top, photoRect.right, photoRect.top + geo.shadowDepth), topShadow)
+            canvas.drawRect(RectF(photoRect.left, photoRect.top, photoRect.left + geo.shadowDepth, photoRect.bottom), leftShadow)
         }
 
-        // Contrast-aware film rebate text & frame number in top border strip.
-        if (frame.style == FrameStyle.FILM_BORDER && frame.filmMarkings) {
-            val markColor = if (darkBg) Color.argb(228, 232, 168, 76) else Color.argb(220, 62, 42, 24)
-            val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = markColor
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                textSize = (geo.topPad * 0.42f).coerceIn(10f, minDim * 0.028f)
-                letterSpacing = 0.14f
-            }
-            val baseline = geo.topPad / 2f - (markPaint.fontMetrics.ascent + markPaint.fontMetrics.descent) / 2f
-            val edgeLabel = frame.filmEdgeText.trim().ifEmpty { "KEEPSAKE 400" }.uppercase(Locale.US)
-            val frameNum = frame.filmFrameNumber.trim().ifEmpty { "12A" }.uppercase(Locale.US)
-            canvas.drawText(edgeLabel, geo.photoLeft, baseline, markPaint)
-            val numStr = "\u25B8 $frameNum"
-            canvas.drawText(numStr, geo.photoRight - markPaint.measureText(numStr), baseline, markPaint)
+        // Crisp hairline bevel around photo cutout.
+        val innerLipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (darkBg) Color.argb(58, 255, 248, 235) else Color.argb(52, 34, 24, 16)
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.2f, minDim * 0.002f)
         }
-
-        drawCaptionIfPresent(
-            canvas = canvas,
-            frame = frame,
-            totalWidth = outW.toFloat(),
-            photoLeft = photoRect.left,
-            photoRight = photoRect.right,
-            photoBottomY = photoRect.bottom,
-            bottomSpace = geo.bottomPad,
-            minDim = minDim,
-            darkBg = darkBg,
-            context = context,
-        )
+        canvas.drawRect(photoRect, innerLipPaint)
         return out
     }
 
-    /** Tactile archival cotton-rag texture with layered speckles and subtle paper fibers. */
-    private fun drawPaperTexture(
+    /** Tactile archival cotton-rag texture with soft paper aging vignette, multi-scale grain, and fibers. */
+    private fun drawInstantPaperTexture(
         canvas: Canvas,
         w: Int,
         h: Int,
@@ -456,82 +235,73 @@ object PhotoOverlayRenderer {
         if (k < 0.03f) return
         val rng = Random(42)
         val minDim = minOf(w, h).toFloat()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val clip = Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), outerRadius, outerRadius, Path.Direction.CW) }
+        val maxDim = maxOf(w, h).toFloat()
+        val clip = Path().apply {
+            addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), outerRadius, outerRadius, Path.Direction.CW)
+        }
         canvas.save()
         canvas.clipPath(clip)
 
-        // Organic grain stipples
-        val dotCount = (280 + k * 900).roundToInt().coerceAtMost(1200)
+        // 1. Subtle radial warm/aged edge wash so paper never reads as flat solid color.
+        val edgeTint = if (darkBg) {
+            Color.argb((42 * k).roundToInt().coerceIn(0, 60), 0, 0, 0)
+        } else {
+            Color.argb((38 * k).roundToInt().coerceIn(0, 56), 92, 68, 40)
+        }
+        val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w / 2f, h / 2f, maxDim * 0.72f,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, edgeTint),
+                floatArrayOf(0f, 0.58f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vignettePaint)
+
+        // 2. Soft mottled paper tooth patches (gives unmistakable organic stock texture).
+        val patchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val patchCount = (28 + k * 54).roundToInt()
+        repeat(patchCount) {
+            val light = rng.nextBoolean()
+            val alpha = (6 + 18 * k).roundToInt().coerceIn(4, 28)
+            patchPaint.color = if (light) {
+                Color.argb(alpha, 255, 250, 240)
+            } else {
+                Color.argb(alpha, 48, 36, 22)
+            }
+            val cx = rng.nextFloat() * w
+            val cy = rng.nextFloat() * h
+            val r = (0.04f + rng.nextFloat() * 0.09f) * minDim
+            canvas.drawCircle(cx, cy, r, patchPaint)
+        }
+
+        // 3. Layered fine + medium grain stipples.
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val dotCount = (420 + k * 1400).roundToInt().coerceAtMost(1850)
         repeat(dotCount) {
             val light = rng.nextBoolean()
-            val alpha = ((if (darkBg) 14 else 16) + rng.nextInt(36) * k).roundToInt().coerceIn(6, 72)
-            paint.color = if (light) Color.argb(alpha, 255, 250, 240) else Color.argb(alpha, 24, 18, 12)
-            paint.style = Paint.Style.FILL
+            val alpha = ((if (darkBg) 18 else 20) + rng.nextInt(44) * k).roundToInt().coerceIn(8, 86)
+            paint.color = if (light) Color.argb(alpha, 255, 250, 240) else Color.argb(alpha, 26, 20, 14)
             val rx = rng.nextFloat() * w
             val ry = rng.nextFloat() * h
-            val r = (0.8f + rng.nextFloat() * 1.9f) * (minDim / 780f).coerceAtLeast(0.75f)
+            val r = (0.7f + rng.nextFloat() * 2.1f) * (minDim / 760f).coerceAtLeast(0.75f)
             canvas.drawCircle(rx, ry, r, paint)
         }
 
-        // Delicate cotton fibers
-        val fiberCount = (24 + k * 70).roundToInt()
+        // 4. Delicate cotton fibers across the border stock.
+        val fiberCount = (36 + k * 96).roundToInt()
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = max(1f, minDim * 0.0014f)
+        paint.strokeWidth = max(1f, minDim * 0.0016f)
         repeat(fiberCount) {
             val light = rng.nextBoolean()
-            val alpha = (10 + 34 * k).roundToInt().coerceIn(6, 52)
-            paint.color = if (light) Color.argb(alpha, 255, 248, 232) else Color.argb(alpha, 42, 32, 22)
+            val alpha = (14 + 42 * k).roundToInt().coerceIn(8, 64)
+            paint.color = if (light) Color.argb(alpha, 255, 248, 232) else Color.argb(alpha, 44, 32, 20)
             val x1 = rng.nextFloat() * w
             val y1 = rng.nextFloat() * h
-            val len = (0.015f + rng.nextFloat() * 0.032f) * minDim
+            val len = (0.016f + rng.nextFloat() * 0.036f) * minDim
             val angle = rng.nextFloat() * Math.PI.toFloat()
-            val x2 = x1 + kotlin.math.cos(angle) * len
-            val y2 = y1 + kotlin.math.sin(angle) * len
-            canvas.drawLine(x1, y1, x2, y2, paint)
+            canvas.drawLine(x1, y1, x1 + cos(angle) * len, y1 + sin(angle) * len, paint)
         }
         canvas.restore()
-    }
-
-    private fun drawCaptionIfPresent(
-        canvas: Canvas,
-        frame: FrameConfig,
-        totalWidth: Float,
-        photoLeft: Float,
-        photoRight: Float,
-        photoBottomY: Float,
-        bottomSpace: Float,
-        minDim: Float,
-        darkBg: Boolean,
-        context: Context?,
-    ) {
-        val text = frame.captionText?.trim().takeUnless { it.isNullOrEmpty() } ?: return
-        val captionArgb = frame.captionColor.argb?.toInt()
-            ?: if (darkBg) Color.argb(236, 244, 234, 218) else Color.argb(226, 42, 31, 22)
-        val tf = resolveTypeface(
-            context = context,
-            font = frame.captionFont,
-            bold = false,
-            italic = frame.captionFont.id == FontRef.SERIF_ITALIC.id,
-        )
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = captionArgb
-            typeface = tf
-            textSize = (minDim * 0.044f * frame.captionSize.coerceIn(0.6f, 1.8f))
-                .coerceAtMost(bottomSpace * 0.56f)
-            textAlign = when (frame.captionAlign) {
-                TextAlignOption.LEFT -> Paint.Align.LEFT
-                TextAlignOption.CENTER -> Paint.Align.CENTER
-                TextAlignOption.RIGHT -> Paint.Align.RIGHT
-            }
-        }
-        val x = when (frame.captionAlign) {
-            TextAlignOption.LEFT -> photoLeft
-            TextAlignOption.CENTER -> totalWidth / 2f
-            TextAlignOption.RIGHT -> photoRight
-        }
-        val fm = paint.fontMetrics
-        val baseline = photoBottomY + bottomSpace / 2f - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(text, x, baseline, paint)
     }
 }

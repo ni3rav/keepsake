@@ -30,7 +30,7 @@ class PresetStoreTest {
                     style = FrameStyle.INSTANT,
                     color = FrameColor.IVORY,
                     thickness = 0.07f,
-                    captionText = "Porch light",
+                    paperTexture = 0.65f,
                 ),
             ),
             dateStamp = DateStampConfig(
@@ -64,5 +64,13 @@ class PresetStoreTest {
         assertTrue(PresetCodec.decodePresets(null).isEmpty())
         assertTrue(PresetCodec.decodePresets("").isEmpty())
         assertTrue(PresetCodec.decodePresets("{bad json").isEmpty())
+    }
+
+    @Test
+    fun decodeMapsLegacyFrameStylesToInstant() {
+        val legacyJson = """[{"id":"p_old","name":"Old Film","baseCameraId":"silver_1920","accentHex":4288577366,"tweaks":{"frameOverride":{"style":"FILM_BORDER","captionText":"Ignored"}}}]"""
+        val decoded = PresetCodec.decodePresets(legacyJson)
+        assertEquals(1, decoded.size)
+        assertEquals(FrameStyle.INSTANT, decoded.first().tweaks.frameOverride?.style)
     }
 }
