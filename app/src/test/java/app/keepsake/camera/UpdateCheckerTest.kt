@@ -43,4 +43,29 @@ class UpdateCheckerTest {
             temp.delete()
         }
     }
+
+    @Test
+    fun cleanupOldApksKeepsOnlyLatestNewerVersion() {
+        val dir = File.createTempFile("keepsake_updates_", "").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            val old1 = File(dir, "keepsake-0.1.0.apk").apply { writeText("old") }
+            val old2 = File(dir, "keepsake-0.1.2.apk").apply { writeText("installed") }
+            val target = File(dir, "keepsake-0.2.0.apk").apply { writeText("new") }
+
+            val removed = UpdateUtils.cleanupOldApks(dir, currentVersion = "0.1.2", keepVersion = "0.2.0")
+            assertEquals(2, removed)
+            assertFalse(old1.exists())
+            assertFalse(old2.exists())
+            assertTrue(target.exists())
+
+            val removedAfterInstall = UpdateUtils.cleanupOldApks(dir, currentVersion = "0.2.0", keepVersion = null)
+            assertEquals(1, removedAfterInstall)
+            assertFalse(target.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

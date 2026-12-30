@@ -40,6 +40,7 @@ import app.keepsake.camera.ui.ShelfScreen
 import app.keepsake.camera.update.ReleaseInfo
 import app.keepsake.camera.update.UpdateCheckResult
 import app.keepsake.camera.update.UpdateChecker
+import java.io.File
 import kotlinx.coroutines.launch
 
 object Keepsake {
@@ -80,22 +81,20 @@ class MainActivity : ComponentActivity() {
 
                 var route by remember { mutableStateOf<AppRoute>(AppRoute.Shelf) }
                 var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+                var cachedUpdateApk by remember { mutableStateOf<File?>(null) }
                 var updateStatusText by remember { mutableStateOf<String?>(null) }
                 var isCheckingUpdates by remember { mutableStateOf(false) }
                 var isDownloadingUpdate by remember { mutableStateOf(false) }
                 var downloadProgress by remember { mutableFloatStateOf(0f) }
                 var downloadError by remember { mutableStateOf<String?>(null) }
 
-                // Silent daily update check on launch (fails silently when offline).
-                LaunchedEffect(state.settingsLoaded) {
-                    if (!state.settingsLoaded) return@LaunchedEffect
-                    val now = System.currentTimeMillis()
-                    if (now - state.settings.lastUpdateCheckMs >= AppConfig.UPDATE_CHECK_INTERVAL_MS) {
-                        cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
-                        val result = updater.checkLatestRelease()
-                        if (result is UpdateCheckResult.UpdateAvailable) {
-                            availableRelease = result.release
-                        }
+                // On launch: clean stale APKs and check for updates if online (fails silently offline).
+                LaunchedEffect(Unit) {
+                    updater.cleanupStaleDownloads()
+                    val result = updater.checkLatestRelease()
+                    if (result is UpdateCheckResult.UpdateAvailable) {
+                        availableRelease = result.release
+                        cachedUpdateApk = result.cachedApk
                     }
                 }
 
@@ -155,7 +154,12 @@ class MainActivity : ComponentActivity() {
                                 when (result) {
                                     is UpdateCheckResult.UpdateAvailable -> {
                                         availableRelease = result.release
-                                        updateStatusText = "Update v${result.release.versionName} is available."
+                                        cachedUpdateApk = result.cachedApk
+                                        updateStatusText = if (result.cachedApk != null) {
+                                            "Update v${result.release.versionName} is downloaded and ready to install."
+                                        } else {
+                                            "Update v${result.release.versionName} is available."
+                                        }
                                     }
                                     UpdateCheckResult.UpToDate -> {
                                         updateStatusText = "App is up to date."
@@ -207,9 +211,15 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         confirmButton = {
+                            val readyApk = cachedUpdateApk
                             Button(
                                 enabled = !isDownloadingUpdate,
                                 onClick = {
+                                    if (readyApk != null && readyApk.exists()) {
+                                        availableRelease = null
+                                        updater.launchInstaller(readyApk)
+                                        return@Button
+                                    }
                                     isDownloadingUpdate = true
                                     downloadError = null
                                     downloadProgress = 0f
@@ -218,6 +228,7 @@ class MainActivity : ComponentActivity() {
                                             downloadProgress = p
                                         }.onSuccess { apk ->
                                             isDownloadingUpdate = false
+                                            cachedUpdateApk = apk
                                             availableRelease = null
                                             updater.launchInstaller(apk)
                                         }.onFailure { err ->
@@ -227,7 +238,13 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                             ) {
-                                Text(if (isDownloadingUpdate) "Downloading..." else "Download & install")
+                                Text(
+                                    when {
+                                        isDownloadingUpdate -> "Downloading..."
+                                        readyApk != null && readyApk.exists() -> "Install update"
+                                        else -> "Download & install"
+                                    },
+                                )
                             }
                         },
                         dismissButton = {

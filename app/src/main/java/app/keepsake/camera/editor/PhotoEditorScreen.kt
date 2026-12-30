@@ -190,7 +190,7 @@ fun PhotoEditorScreen(
                                     photos.saveJpeg(exported, takenAt)
                                 }.onSuccess { uri ->
                                     isSaving = false
-                                    snackbarHostState.showSnackbar("Saved copy to Pictures/Keepsake")
+                                    snackbarHostState.showSnackbar("Saved copy to DCIM/Keepsake")
                                     onSaved(uri)
                                 }.onFailure {
                                     isSaving = false
@@ -258,6 +258,7 @@ fun PhotoEditorScreen(
                 SnapseedGestureOverlay(
                     tuningActive = tuningActive,
                     activeParam = activeParam,
+                    baseParams = selectedLook.baseParams,
                     intensity = intensity,
                     tweaks = tweaks,
                     accentColor = accentColor,
@@ -276,10 +277,10 @@ fun PhotoEditorScreen(
                 SnapseedBottomDock(
                     accentHex = selectedLook.accentHex,
                     activeParam = activeParam,
+                    baseParams = selectedLook.baseParams,
                     intensity = intensity,
                     tweaks = tweaks,
                     dateStamp = dateStamp,
-                    baseFrameStyle = selectedLook.baseParams.frameStyle,
                     onSelectParam = { activeParam = it },
                     onValueChange = { param, newVal ->
                         val (nextI, nextT) = param.write(newVal, intensity, tweaks)

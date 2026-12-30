@@ -24,14 +24,20 @@ class KeepsakeGlProgram {
 
     private var uExposure = -1
     private var uContrast = -1
+    private var uHighlights = -1
+    private var uShadows = -1
     private var uSaturation = -1
+    private var uVibrance = -1
     private var uTemperature = -1
+    private var uTint = -1
+    private var uSharpness = -1
     private var uFade = -1
     private var uMonochrome = -1
     private var uSepia = -1
     private var uShadowTint = -1
     private var uHighlightTint = -1
     private var uGrain = -1
+    private var uGrainSize = -1
     private var uVignette = -1
     private var uBloom = -1
     private var uSoftBlur = -1
@@ -90,14 +96,20 @@ class KeepsakeGlProgram {
 
         uExposure = GLES20.glGetUniformLocation(programId, "uExposure")
         uContrast = GLES20.glGetUniformLocation(programId, "uContrast")
+        uHighlights = GLES20.glGetUniformLocation(programId, "uHighlights")
+        uShadows = GLES20.glGetUniformLocation(programId, "uShadows")
         uSaturation = GLES20.glGetUniformLocation(programId, "uSaturation")
+        uVibrance = GLES20.glGetUniformLocation(programId, "uVibrance")
         uTemperature = GLES20.glGetUniformLocation(programId, "uTemperature")
+        uTint = GLES20.glGetUniformLocation(programId, "uTint")
+        uSharpness = GLES20.glGetUniformLocation(programId, "uSharpness")
         uFade = GLES20.glGetUniformLocation(programId, "uFade")
         uMonochrome = GLES20.glGetUniformLocation(programId, "uMonochrome")
         uSepia = GLES20.glGetUniformLocation(programId, "uSepia")
         uShadowTint = GLES20.glGetUniformLocation(programId, "uShadowTint")
         uHighlightTint = GLES20.glGetUniformLocation(programId, "uHighlightTint")
         uGrain = GLES20.glGetUniformLocation(programId, "uGrain")
+        uGrainSize = GLES20.glGetUniformLocation(programId, "uGrainSize")
         uVignette = GLES20.glGetUniformLocation(programId, "uVignette")
         uBloom = GLES20.glGetUniformLocation(programId, "uBloom")
         uSoftBlur = GLES20.glGetUniformLocation(programId, "uSoftBlur")
@@ -130,20 +142,26 @@ class KeepsakeGlProgram {
 
         GLES20.glUniform2f(uResolution, width.toFloat(), height.toFloat())
         GLES20.glUniform1f(uTime, timeSeconds)
-        GLES20.glUniform1f(uSeed, seed)
+        GLES20.glUniform1f(uSeed, if (seed != 1.7f) seed else params.lightLeakSeed)
         GLES20.glUniform1f(uFlipY, if (flipY) 1f else 0f)
         GLES20.glUniform1f(uMirrorX, if (mirrorX) 1f else 0f)
 
         GLES20.glUniform1f(uExposure, params.exposure)
         GLES20.glUniform1f(uContrast, params.contrast)
+        GLES20.glUniform1f(uHighlights, params.highlights)
+        GLES20.glUniform1f(uShadows, params.shadows)
         GLES20.glUniform1f(uSaturation, params.saturation)
+        GLES20.glUniform1f(uVibrance, params.vibrance)
         GLES20.glUniform1f(uTemperature, params.temperature)
+        GLES20.glUniform1f(uTint, params.tint)
+        GLES20.glUniform1f(uSharpness, params.sharpness)
         GLES20.glUniform1f(uFade, params.fade)
         GLES20.glUniform1f(uMonochrome, params.monochrome)
         GLES20.glUniform1f(uSepia, params.sepia)
         GLES20.glUniform3f(uShadowTint, params.shadowTintR, params.shadowTintG, params.shadowTintB)
         GLES20.glUniform3f(uHighlightTint, params.highlightTintR, params.highlightTintG, params.highlightTintB)
         GLES20.glUniform1f(uGrain, params.grain)
+        GLES20.glUniform1f(uGrainSize, params.grainSize)
         GLES20.glUniform1f(uVignette, params.vignette)
         GLES20.glUniform1f(uBloom, params.bloom)
         GLES20.glUniform1f(uSoftBlur, params.softBlur)
@@ -224,14 +242,20 @@ class KeepsakeGlProgram {
 
             uniform float uExposure;
             uniform float uContrast;
+            uniform float uHighlights;
+            uniform float uShadows;
             uniform float uSaturation;
+            uniform float uVibrance;
             uniform float uTemperature;
+            uniform float uTint;
+            uniform float uSharpness;
             uniform float uFade;
             uniform float uMonochrome;
             uniform float uSepia;
             uniform vec3 uShadowTint;
             uniform vec3 uHighlightTint;
             uniform float uGrain;
+            uniform float uGrainSize;
             uniform float uVignette;
             uniform float uBloom;
             uniform float uSoftBlur;
@@ -263,24 +287,26 @@ class KeepsakeGlProgram {
                 if (uFlipY > 0.5) uv.y = 1.0 - uv.y;
                 if (uMirrorX > 0.5) uv.x = 1.0 - uv.x;
 
+                vec2 aspect = vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
                 vec2 centered = uv - 0.5;
                 float dist = length(centered * vec2(1.0, 1.0));
                 float shortSide = max(1.0, min(uResolution.x, uResolution.y));
-                vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+                vec2 normStep = vec2(shortSide / max(uResolution.x, 1.0), shortSide / max(uResolution.y, 1.0));
 
-                // Analog camcorder horizontal line jitter.
+                // Analog camcorder horizontal line jitter + subtle VHS tracking wave.
                 if (uLineJitter > 0.001) {
-                    float lineBucket = floor(uv.y * 240.0);
-                    float jitterNoise = hash12(vec2(lineBucket, floor(uTime * 12.0) + uSeed)) - 0.5;
-                    float wave = sin(uv.y * 90.0 + uTime * 8.0) * 0.35;
-                    uv.x += (jitterNoise * 0.009 + wave * 0.002) * uLineJitter;
+                    float lineBucket = floor(uv.y * 210.0);
+                    float jitterNoise = hash12(vec2(lineBucket, floor(uTime * 14.0) + uSeed)) - 0.5;
+                    float wave = sin(uv.y * 70.0 + uTime * 7.5) * 0.45;
+                    float band = smoothstep(0.08, 0.0, abs(fract(uv.y + uTime * 0.06) - 0.85));
+                    uv.x += (jitterNoise * 0.015 + wave * 0.004 + band * 0.012 * jitterNoise) * uLineJitter;
                 }
 
-                // Chromatic aberration & chroma bleed.
+                // Radial chromatic aberration + horizontal VHS chroma bleed.
                 vec3 col;
-                float caAmount = uChromaticAberration * 0.008 * dist + uChromaBleed * 0.0045;
+                float caAmount = uChromaticAberration * 0.015 * dist + uChromaBleed * 0.0085;
                 if (caAmount > 0.0002) {
-                    vec2 dir = (uChromaBleed > 0.01) ? vec2(1.0, 0.0) : normalize(centered + vec2(0.0001));
+                    vec2 dir = (uChromaBleed > 0.05) ? vec2(1.0, 0.0) : normalize(centered + vec2(0.0001));
                     float r = sampleBase(uv + dir * caAmount).r;
                     float g = sampleBase(uv).g;
                     float b = sampleBase(uv - dir * caAmount).b;
@@ -289,54 +315,96 @@ class KeepsakeGlProgram {
                     col = sampleBase(uv);
                 }
 
-                // Soft blur / halation bloom using resolution-independent taps so photo matches preview.
+                // Sharpness / Clarity (resolution-independent unsharp mask).
+                if (uSharpness > 0.001) {
+                    vec2 sOff = normStep * 0.0022;
+                    vec3 sBlur = (
+                        sampleBase(uv + vec2( sOff.x, 0.0)) +
+                        sampleBase(uv + vec2(-sOff.x, 0.0)) +
+                        sampleBase(uv + vec2(0.0,  sOff.y)) +
+                        sampleBase(uv + vec2(0.0, -sOff.y))
+                    ) * 0.25;
+                    col += (col - sBlur) * uSharpness * 1.45;
+                }
+
+                // Soft blur & two-ring film halation bloom.
                 if (uSoftBlur > 0.001 || uBloom > 0.001) {
-                    float radiusNorm = (uSoftBlur * 0.0045 + uBloom * 0.0075);
-                    vec2 o = vec2(radiusNorm * (shortSide / max(uResolution.x, 1.0)),
-                                  radiusNorm * (shortSide / max(uResolution.y, 1.0)));
-                    vec3 blurSum = vec3(0.0);
-                    blurSum += sampleBase(uv + vec2( o.x,  0.0));
-                    blurSum += sampleBase(uv + vec2(-o.x,  0.0));
-                    blurSum += sampleBase(uv + vec2( 0.0,  o.y));
-                    blurSum += sampleBase(uv + vec2( 0.0, -o.y));
-                    blurSum += sampleBase(uv + vec2( o.x,  o.y) * 0.7);
-                    blurSum += sampleBase(uv + vec2(-o.x,  o.y) * 0.7);
-                    blurSum += sampleBase(uv + vec2( o.x, -o.y) * 0.7);
-                    blurSum += sampleBase(uv + vec2(-o.x, -o.y) * 0.7);
-                    vec3 blurred = blurSum * 0.125;
+                    vec2 o1 = normStep * (uSoftBlur * 0.0065 + uBloom * 0.008);
+                    vec2 o2 = normStep * (uBloom * 0.019 + uSoftBlur * 0.002);
+                    vec3 blur1 = (
+                        sampleBase(uv + vec2( o1.x,  0.0)) +
+                        sampleBase(uv + vec2(-o1.x,  0.0)) +
+                        sampleBase(uv + vec2( 0.0,  o1.y)) +
+                        sampleBase(uv + vec2( 0.0, -o1.y)) +
+                        sampleBase(uv + vec2( o1.x,  o1.y) * 0.7) +
+                        sampleBase(uv + vec2(-o1.x,  o1.y) * 0.7) +
+                        sampleBase(uv + vec2( o1.x, -o1.y) * 0.7) +
+                        sampleBase(uv + vec2(-o1.x, -o1.y) * 0.7)
+                    ) * 0.125;
+                    vec3 blur2 = (
+                        sampleBase(uv + vec2( o2.x,  o2.y) * 0.7) +
+                        sampleBase(uv + vec2(-o2.x,  o2.y) * 0.7) +
+                        sampleBase(uv + vec2( o2.x, -o2.y) * 0.7) +
+                        sampleBase(uv + vec2(-o2.x, -o2.y) * 0.7)
+                    ) * 0.25;
 
                     if (uSoftBlur > 0.001) {
-                        col = mix(col, blurred, clamp(uSoftBlur * 0.55, 0.0, 0.65));
+                        col = mix(col, mix(blur1, blur2, 0.35), clamp(uSoftBlur * 0.78, 0.0, 0.85));
                     }
                     if (uBloom > 0.001) {
-                        vec3 bright = max(blurred - vec3(0.55), vec3(0.0));
-                        col += bright * uBloom * 0.95;
+                        vec3 halation = max(blur1 * 0.6 + blur2 * 0.4 - vec3(0.46), vec3(0.0));
+                        col += halation * vec3(1.18, 0.92, 0.78) * uBloom * 1.25;
                     }
                 }
 
-                // Exposure.
-                col *= pow(2.0, uExposure * 0.9);
-
-                // Flash look: warm bright center with sharper edge falloff.
-                if (uFlashLook > 0.001) {
-                    float flashMask = smoothstep(0.92, 0.05, dist);
-                    col *= 1.0 + flashMask * 0.28 * uFlashLook;
-                    col = mix(col, col * vec3(1.03, 1.01, 0.98), flashMask * uFlashLook * 0.5);
+                // Photographic Exposure with smooth highlight roll-off.
+                col = max(col, vec3(0.0)) * pow(2.0, uExposure * 1.35);
+                if (uExposure > 0.05) {
+                    col = col / (vec3(1.0) + max(col - vec3(0.85), vec3(0.0)) * 0.45);
                 }
 
-                // Temperature.
-                col.r += uTemperature * 0.095;
-                col.g += uTemperature * 0.015;
-                col.b -= uTemperature * 0.105;
+                // Flash pop: brighter center with sharper falloff at edges.
+                if (uFlashLook > 0.001) {
+                    float flashMask = smoothstep(0.88, 0.04, dist);
+                    col *= 1.0 + flashMask * 0.42 * uFlashLook;
+                    col = mix(col, col * vec3(1.04, 1.02, 0.97), flashMask * uFlashLook * 0.55);
+                }
 
-                // Contrast (pivot at mid-gray).
-                float cFactor = 1.0 + uContrast * 0.75;
-                col = (col - 0.5) * cFactor + 0.5;
+                // Highlights & Shadows recovery / lift (luminance-masked).
+                if (abs(uHighlights) > 0.001 || abs(uShadows) > 0.001) {
+                    float baseL = clamp(luma(col), 0.0, 1.0);
+                    float sMask = (1.0 - smoothstep(0.0, 0.58, baseL));
+                    float hMask = smoothstep(0.38, 1.0, baseL);
+                    col += sMask * sMask * uShadows * 0.46;
+                    col += hMask * uHighlights * 0.42;
+                }
 
-                // Saturation.
-                float gray = luma(clamp(col, 0.0, 1.0));
-                float sFactor = 1.0 + uSaturation;
-                col = mix(vec3(gray), col, sFactor);
+                // White balance: Temperature (amber/blue) + Tint (magenta/green).
+                col.r += uTemperature * 0.14 + uTint * 0.06;
+                col.g += uTemperature * 0.02 - uTint * 0.10;
+                col.b -= uTemperature * 0.16 - uTint * 0.06;
+
+                // Filmic contrast: blend of S-curve and mid-gray pivot.
+                col = clamp(col, 0.0, 1.0);
+                if (abs(uContrast) > 0.001) {
+                    vec3 sCurve = col * col * (3.0 - 2.0 * col);
+                    vec3 linearC = (col - 0.5) * (1.0 + uContrast * 0.95) + 0.5;
+                    if (uContrast > 0.0) {
+                        col = mix(linearC, mix(col, sCurve, clamp(uContrast * 1.1, 0.0, 1.0)), 0.45);
+                    } else {
+                        col = linearC;
+                    }
+                }
+
+                // Saturation + skin-friendly Vibrance.
+                col = clamp(col, 0.0, 1.0);
+                float gray = luma(col);
+                float maxC = max(col.r, max(col.g, col.b));
+                float minC = min(col.r, min(col.g, col.b));
+                float chroma = maxC - minC;
+                float vibFactor = 1.0 + uVibrance * (1.0 - chroma) * 1.25;
+                float totalSat = clamp((1.0 + uSaturation) * vibFactor, 0.0, 2.5);
+                col = mix(vec3(gray), col, totalSat);
 
                 // Split toning.
                 float lum = clamp(luma(col), 0.0, 1.0);
@@ -352,70 +420,74 @@ class KeepsakeGlProgram {
                 if (uSepia > 0.001) {
                     float sLum = clamp(luma(col), 0.0, 1.0);
                     vec3 sep = vec3(
-                        sLum * 1.09 + 0.03,
-                        sLum * 0.95 + 0.01,
-                        sLum * 0.74 - 0.02
+                        sLum * 1.12 + 0.04,
+                        sLum * 0.94 + 0.01,
+                        sLum * 0.70 - 0.03
                     );
                     col = mix(col, sep, uSepia);
                 }
 
-                // Faded blacks / film toe lift.
+                // Faded blacks / milky matte toe lift.
                 if (uFade > 0.001) {
-                    col = col * (1.0 - uFade * 0.22) + vec3(uFade * 0.105, uFade * 0.098, uFade * 0.090);
-                    col = min(col, vec3(1.0 - uFade * 0.03));
+                    col = col * (1.0 - uFade * 0.30) + vec3(uFade * 0.145, uFade * 0.136, uFade * 0.125);
+                    col = min(col, vec3(1.0 - uFade * 0.04));
                 }
 
-                // Analog scanlines.
+                // Analog VHS scanlines.
                 if (uScanlines > 0.001) {
-                    float scan = sin(uv.y * 540.0 * 3.14159) * 0.5 + 0.5;
-                    col *= 1.0 - (1.0 - scan) * 0.20 * uScanlines;
+                    float scan = sin(uv.y * 420.0 * 3.14159) * 0.5 + 0.5;
+                    col *= 1.0 - (1.0 - scan) * 0.30 * uScanlines;
                 }
 
-                // Light leak (warm orange-red edge flare).
+                // Light leak (rich multi-lobe amber/orange/crimson film edge burn).
                 if (uLightLeak > 0.001) {
-                    vec2 leakOrigin = vec2(0.08 + 0.06 * sin(uSeed * 2.1), 0.18 + 0.08 * cos(uSeed * 1.7));
-                    float lDist = length((uv - leakOrigin) * vec2(0.85, 1.25));
-                    float leak1 = smoothstep(0.75, 0.0, lDist);
-                    float leak2 = smoothstep(0.65, 0.0, length((uv - vec2(0.95, 0.85)) * vec2(1.0, 1.1)));
-                    vec3 leakColor = vec3(1.0, 0.42, 0.14) * leak1 + vec3(0.95, 0.24, 0.18) * leak2 * 0.45;
-                    col = 1.0 - (1.0 - clamp(col, 0.0, 1.0)) * (1.0 - leakColor * uLightLeak * 0.55);
+                    vec2 origin1 = vec2(0.06 + 0.12 * sin(uSeed * 2.1), 0.16 + 0.18 * cos(uSeed * 1.7));
+                    vec2 origin2 = vec2(0.96 - 0.08 * cos(uSeed * 1.3), 0.84 - 0.14 * sin(uSeed * 2.4));
+                    float leak1 = smoothstep(0.72, 0.0, length((uv - origin1) * vec2(0.9, 1.2)));
+                    float leak2 = smoothstep(0.62, 0.0, length((uv - origin2) * vec2(1.05, 1.1)));
+                    vec3 leakCol = vec3(1.0, 0.44, 0.10) * leak1 * 1.1 + vec3(0.96, 0.20, 0.16) * leak2 * 0.65;
+                    col = 1.0 - (1.0 - clamp(col, 0.0, 1.0)) * (1.0 - leakCol * uLightLeak * 0.78);
                 }
 
-                // Procedural film grain (normalized coordinate grid so photo matches preview scale).
+                // Multi-scale organic film grain (fine + medium clumped) with adjustable grain size.
                 if (uGrain > 0.001) {
-                    vec2 grainUv = floor(uv * vec2(680.0, 680.0 * (uResolution.y / max(uResolution.x, 1.0))));
-                    float n = hash12(grainUv + vec2(uTime * 3.7 + uSeed * 11.3, uSeed * 7.1)) - 0.5;
-                    float midWeight = 0.55 + 0.45 * (1.0 - abs(lum - 0.5) * 2.0);
-                    col += n * uGrain * 0.16 * midWeight;
+                    float gridBase = mix(920.0, 320.0, clamp(uGrainSize, 0.0, 1.0));
+                    vec2 fineUv = floor(uv * vec2(gridBase, gridBase * (uResolution.y / max(uResolution.x, 1.0))));
+                    vec2 clumpUv = floor(uv * vec2(gridBase * 0.48, gridBase * 0.48 * (uResolution.y / max(uResolution.x, 1.0))));
+                    float nFine = hash12(fineUv + vec2(uTime * 3.7 + uSeed * 11.3, uSeed * 7.1)) - 0.5;
+                    float nClump = hash12(clumpUv + vec2(uTime * 2.1 + uSeed * 4.9, uSeed * 9.3)) - 0.5;
+                    float grainSample = nFine * 0.62 + nClump * 0.58;
+                    float toneMask = 0.52 + 0.48 * (1.0 - abs(lum - 0.45) * 1.8);
+                    col += grainSample * uGrain * 0.28 * toneMask;
                 }
 
-                // Procedural dust specks.
+                // Procedural dust specks (bright & dark).
                 if (uDust > 0.001) {
-                    vec2 dCell = floor(uv * 220.0);
+                    vec2 dCell = floor(uv * vec2(190.0, 190.0 * (uResolution.y / max(uResolution.x, 1.0))));
                     float dRand = hash12(dCell + vec2(uSeed * 5.7, floor(uTime * 2.0) * 0.13));
-                    if (dRand > 1.0 - 0.0022 * uDust) {
-                        col = mix(col, vec3(0.92, 0.89, 0.82), 0.72 * uDust);
-                    } else if (dRand < 0.0014 * uDust) {
-                        col = mix(col, vec3(0.08, 0.07, 0.06), 0.62 * uDust);
+                    if (dRand > 1.0 - 0.0042 * uDust) {
+                        col = mix(col, vec3(0.95, 0.91, 0.84), 0.85 * uDust);
+                    } else if (dRand < 0.0028 * uDust) {
+                        col = mix(col, vec3(0.05, 0.04, 0.03), 0.78 * uDust);
                     }
                 }
 
                 // Procedural vertical film scratches.
                 if (uScratches > 0.001) {
-                    float sx = floor(uv.x * 260.0);
+                    float sx = floor(uv.x * 230.0);
                     float sr = hash12(vec2(sx, floor(uTime * 1.5) * 0.19 + uSeed));
-                    if (sr > 1.0 - 0.018 * uScratches) {
-                        float seg = hash12(vec2(sx * 3.1, floor(uv.y * 8.0) + uSeed));
-                        if (seg > 0.45) {
-                            col = mix(col, vec3(0.90, 0.86, 0.78), 0.42 * uScratches);
+                    if (sr > 1.0 - 0.028 * uScratches) {
+                        float seg = hash12(vec2(sx * 3.1, floor(uv.y * 6.0) + uSeed));
+                        if (seg > 0.35) {
+                            col = mix(col, vec3(0.92, 0.88, 0.80), 0.58 * uScratches);
                         }
                     }
                 }
 
-                // Vignette.
+                // Deep smooth vignette.
                 if (uVignette > 0.001) {
-                    float v = smoothstep(0.32, 0.92, dist);
-                    col *= 1.0 - v * uVignette * 0.68;
+                    float v = smoothstep(0.28, 0.88, length(centered * mix(vec2(1.0), aspect * 0.85, 0.2)));
+                    col *= 1.0 - v * uVignette * 0.84;
                 }
 
                 gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);

@@ -277,7 +277,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             isSaving = false,
                             lastSavedUri = uri,
-                            message = "Saved to Pictures/Keepsake",
+                            message = "Saved to ${PhotoRepository.SAVE_FOLDER_LABEL}",
                         )
                     }
                 }

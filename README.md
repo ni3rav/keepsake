@@ -3,8 +3,8 @@
 A vintage camera app for Android, built entirely inside a rootless Podman container. No JDK, Android SDK, or Gradle needs to be installed on the host.
 
 - Fully on-device: no accounts, no ads, no analytics. Network is only used when checking for app updates.
-- Saves photos to `Pictures/Keepsake` via MediaStore.
-- 8 original vintage cameras on a wooden shelf (`Golden Summer`, `Portrait 70`, `Chrome Slide`, `Instant`, `Disposable`, `Silver 1920`, `Noir`, `Tape 88`) plus custom presets on a **My cameras** shelf.
+- Saves photos to `DCIM/Keepsake` via MediaStore (persists safely if app data/cache is cleared).
+- 10 distinct vintage cameras on a wooden shelf (`Golden Summer`, `Portrait 70`, `Chrome Slide`, `Instant`, `Disposable`, `Silver 1920`, `Noir`, `Tape 88`, `Midnight Neon`, `Sage Morning`) plus custom presets on a **My cameras** shelf.
 - Unified GLSL ES 2.0 shader pipeline drives live preview (`Media3Effect`), captured photos (offscreen EGL), and non-destructive photo import editing.
 
 ## One-time setup

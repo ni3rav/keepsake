@@ -328,19 +328,23 @@ private fun CameraBodyContent(
             }
         }
 
-        // Viewfinder window
-        val framePadding = when (state.effectiveParams.frameStyle) {
-            FrameStyle.INSTANT_WHITE -> 14.dp
-            FrameStyle.FILM_BORDER -> 8.dp
-            FrameStyle.DARK_MATTE -> 12.dp
+        // Viewfinder window (matches editable FrameConfig color, thickness, hairline & caption!)
+        val activeFrame = state.effectiveParams.frame
+        val framePadding = when (activeFrame.style) {
+            FrameStyle.NONE -> 0.dp
+            else -> (activeFrame.thickness * 220f).dp.coerceIn(6.dp, 26.dp)
+        }
+        val frameBottomExtra = when (activeFrame.style) {
+            FrameStyle.INSTANT -> (activeFrame.thickness * 320f + 22f).dp
+            FrameStyle.FILM_BORDER, FrameStyle.MATTE, FrameStyle.FINE_LINE, FrameStyle.ROUNDED ->
+                if (!activeFrame.captionText.isNullOrBlank()) 28.dp else 0.dp
             FrameStyle.NONE -> 0.dp
         }
-        val frameBg = when (state.effectiveParams.frameStyle) {
-            FrameStyle.INSTANT_WHITE -> Color(0xFFF8F5EE)
-            FrameStyle.FILM_BORDER -> Color(0xFF141210)
-            FrameStyle.DARK_MATTE -> Color(0xFF1C1916)
-            FrameStyle.NONE -> Color.Transparent
-        }
+        val frameBg = if (activeFrame.style == FrameStyle.NONE) Color.Transparent else Color(activeFrame.color.argb)
+        val innerCorner = if (activeFrame.style == FrameStyle.ROUNDED) 18.dp else 10.dp
+        val isDarkFrame = activeFrame.color.argb == 0xFF171513L ||
+            activeFrame.color.argb == 0xFF33261EL ||
+            activeFrame.color.argb == 0xFF28313BL
 
         Box(
             modifier = Modifier
@@ -349,111 +353,143 @@ private fun CameraBodyContent(
                 .padding(horizontal = 12.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(frameBg)
-                .border(2.dp, Color(0xFF473A30), RoundedCornerShape(18.dp))
-                .padding(
-                    start = framePadding,
-                    top = framePadding,
-                    end = framePadding,
-                    bottom = if (state.effectiveParams.frameStyle == FrameStyle.INSTANT_WHITE) 42.dp else framePadding,
-                ),
+                .border(2.dp, Color(0xFF473A30), RoundedCornerShape(18.dp)),
         ) {
-            CameraPreview(
-                lensFacing = state.lensFacing,
-                flashMode = state.flashMode.cameraXMode,
-                zoomRatio = state.zoomRatio,
-                shaderParams = state.effectiveParams,
-                onImageCaptureReady = { imageCapture = it },
-                onZoomBoundsReady = onZoomBoundsReady,
-                onError = onCameraError,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
-            )
-
-            // Live date stamp preview matching PhotoOverlayRenderer
-            if (state.dateStamp.enabled) {
-                val stampAlign = when (state.dateStamp.position) {
-                    DateStampPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
-                    DateStampPosition.BOTTOM_LEFT -> Alignment.BottomStart
-                    DateStampPosition.TOP_RIGHT -> Alignment.TopEnd
-                }
-                val stampText = remember(state.dateStamp) {
-                    PhotoOverlayRenderer.formatDateStamp(
-                        System.currentTimeMillis(),
-                        state.dateStamp.style,
-                        state.dateStamp.customDateText,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = framePadding,
+                        top = framePadding,
+                        end = framePadding,
+                        bottom = framePadding + frameBottomExtra,
                     )
-                }
-                if (state.dateStamp.style == DateStampStyle.CAMCORDER) {
+                    .then(
+                        if (activeFrame.style != FrameStyle.NONE && activeFrame.innerBorder) {
+                            Modifier.border(
+                                1.dp,
+                                if (isDarkFrame) Color(0x66F0E4D2) else Color(0x331E1812),
+                                RoundedCornerShape(innerCorner),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                CameraPreview(
+                    lensFacing = state.lensFacing,
+                    flashMode = state.flashMode.cameraXMode,
+                    zoomRatio = state.zoomRatio,
+                    shaderParams = state.effectiveParams,
+                    onImageCaptureReady = { imageCapture = it },
+                    onZoomBoundsReady = onZoomBoundsReady,
+                    onError = onCameraError,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(innerCorner)),
+                )
+
+                // Live date stamp preview matching PhotoOverlayRenderer
+                if (state.dateStamp.enabled) {
+                    val stampAlign = when (state.dateStamp.position) {
+                        DateStampPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+                        DateStampPosition.BOTTOM_LEFT -> Alignment.BottomStart
+                        DateStampPosition.TOP_RIGHT -> Alignment.TopEnd
+                    }
+                    val stampText = remember(state.dateStamp) {
+                        PhotoOverlayRenderer.formatDateStamp(
+                            System.currentTimeMillis(),
+                            state.dateStamp.style,
+                            state.dateStamp.customDateText,
+                        )
+                    }
+                    if (state.dateStamp.style == DateStampStyle.CAMCORDER) {
+                        Text(
+                            text = "PLAY \u25B6",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(state.dateStamp.color.argb),
+                            modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                        )
+                    }
                     Text(
-                        text = "PLAY \u25B6",
+                        text = stampText,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
                         color = Color(state.dateStamp.color.argb),
-                        modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                        modifier = Modifier.align(stampAlign).padding(14.dp),
                     )
                 }
-                Text(
-                    text = stampText,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp,
-                    color = Color(state.dateStamp.color.argb),
-                    modifier = Modifier.align(stampAlign).padding(14.dp),
-                )
-            }
 
-            // Zoom toggle pill (hidden while tuning so viewfinder stays completely clean)
-            if (!tuningActive && state.maxZoom > 1.2f) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp)
-                        .background(Color(0x991A1512), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    listOf(1f, 2f.coerceAtMost(state.maxZoom)).distinct().forEach { z ->
-                        val active = kotlin.math.abs(state.zoomRatio - z) < 0.25f
+                // Zoom toggle pill (hidden while tuning so viewfinder stays completely clean)
+                if (!tuningActive && state.maxZoom > 1.2f) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                            .background(Color(0x991A1512), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(1f, 2f.coerceAtMost(state.maxZoom)).distinct().forEach { z ->
+                            val active = kotlin.math.abs(state.zoomRatio - z) < 0.25f
+                            Text(
+                                text = "${z.toInt()}x",
+                                color = if (active) accentColor else Color(0xFFF5EBDD),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onZoomChange(z) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Snapseed gesture overlay over live viewfinder (no modal covering it!)
+                SnapseedGestureOverlay(
+                    tuningActive = tuningActive,
+                    activeParam = activeParam,
+                    baseParams = state.selectedLook.baseParams,
+                    intensity = state.intensity,
+                    tweaks = state.tweaks,
+                    accentColor = accentColor,
+                    onSelectParam = onSelectParam,
+                    onValueChange = onTuneValueChange,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                // Big countdown overlay
+                if (state.countdownSeconds > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x55000000)),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            text = "${z.toInt()}x",
-                            color = if (active) accentColor else Color(0xFFF5EBDD),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "${state.countdownSeconds}",
+                            fontSize = 84.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onZoomChange(z) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = Color(0xFFFFF4E2),
                         )
                     }
                 }
             }
 
-            // Snapseed gesture overlay over live viewfinder (no modal covering it!)
-            SnapseedGestureOverlay(
-                tuningActive = tuningActive,
-                activeParam = activeParam,
-                intensity = state.intensity,
-                tweaks = state.tweaks,
-                accentColor = accentColor,
-                onSelectParam = onSelectParam,
-                onValueChange = onTuneValueChange,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // Big countdown overlay
-            if (state.countdownSeconds > 0) {
-                Box(
+            // Live frame caption preview in bottom border chin.
+            val caption = activeFrame.captionText?.trim()
+            if (activeFrame.style != FrameStyle.NONE && !caption.isNullOrEmpty()) {
+                Text(
+                    text = caption,
+                    fontFamily = FontFamily.Serif,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    color = if (isDarkFrame) Color(0xE0F4EADA) else Color(0xD830241A),
+                    fontSize = 13.sp,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x55000000)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "${state.countdownSeconds}",
-                        fontSize = 84.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFFF4E2),
-                    )
-                }
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = (framePadding + frameBottomExtra) / 3),
+                )
             }
         }
 
@@ -461,10 +497,10 @@ private fun CameraBodyContent(
             SnapseedBottomDock(
                 accentHex = state.selectedLook.accentHex,
                 activeParam = activeParam,
+                baseParams = state.selectedLook.baseParams,
                 intensity = state.intensity,
                 tweaks = state.tweaks,
                 dateStamp = state.dateStamp,
-                baseFrameStyle = state.selectedLook.baseParams.frameStyle,
                 onSelectParam = onSelectParam,
                 onValueChange = onTuneValueChange,
                 onTweaksChange = onTweaksChange,

@@ -177,7 +177,7 @@ fun GalleryScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete photo?") },
-            text = { Text("This removes the photo from Pictures/Keepsake.") },
+            text = { Text("This removes the photo from DCIM/Keepsake.") },
             confirmButton = {
                 Button(
                     onClick = {

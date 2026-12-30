@@ -5,6 +5,8 @@ import app.keepsake.camera.pipeline.CustomPreset
 import app.keepsake.camera.pipeline.DateStampColor
 import app.keepsake.camera.pipeline.DateStampConfig
 import app.keepsake.camera.pipeline.DateStampPosition
+import app.keepsake.camera.pipeline.FrameColor
+import app.keepsake.camera.pipeline.FrameConfig
 import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.LookTweakState
 import org.junit.Assert.assertEquals
@@ -23,8 +25,13 @@ class PresetStoreTest {
             intensity = 0.78f,
             tweaks = LookTweakState(
                 exposure = 0.15f,
-                grainEnabled = false,
-                frameStyleOverride = FrameStyle.INSTANT_WHITE,
+                grainOverride = 0.55f,
+                frameOverride = FrameConfig(
+                    style = FrameStyle.INSTANT,
+                    color = FrameColor.IVORY,
+                    thickness = 0.07f,
+                    captionText = "Porch light",
+                ),
             ),
             dateStamp = DateStampConfig(
                 enabled = true,

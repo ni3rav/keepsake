@@ -4,9 +4,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -25,9 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BorderInner
 import androidx.compose.material.icons.rounded.Brightness7
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -35,24 +39,35 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.CropDin
 import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Deblur
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Exposure
 import androidx.compose.material.icons.rounded.FilterFrames
 import androidx.compose.material.icons.rounded.Flare
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LensBlur
+import androidx.compose.material.icons.rounded.LineWeight
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.ScatterPlot
 import androidx.compose.material.icons.rounded.SouthEast
 import androidx.compose.material.icons.rounded.SouthWest
-import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Texture
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.Vignette
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -61,6 +76,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,80 +103,143 @@ import androidx.compose.ui.unit.sp
 import app.keepsake.camera.pipeline.DateStampColor
 import app.keepsake.camera.pipeline.DateStampConfig
 import app.keepsake.camera.pipeline.DateStampPosition
+import app.keepsake.camera.pipeline.FrameColor
+import app.keepsake.camera.pipeline.FrameConfig
 import app.keepsake.camera.pipeline.FrameStyle
+import app.keepsake.camera.pipeline.LookParams
 import app.keepsake.camera.pipeline.LookTweakState
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+enum class TuneTier(val label: String) {
+    BASIC("Basic"),
+    ADVANCED("Advanced"),
+}
 
 enum class TuneParam(
     val label: String,
     val icon: ImageVector,
+    val tier: TuneTier,
     val min: Float,
     val max: Float,
     val signed: Boolean,
-    val defaultValue: Float,
+    val tooltip: String,
 ) {
-    STRENGTH("Strength", Icons.Rounded.AutoFixHigh, 0f, 1f, false, 1f),
-    EXPOSURE("Exposure", Icons.Rounded.Exposure, -0.8f, 0.8f, true, 0f),
-    CONTRAST("Contrast", Icons.Rounded.Contrast, -0.6f, 0.6f, true, 0f),
-    SATURATION("Color", Icons.Rounded.Palette, -1f, 0.8f, true, 0f),
-    TEMPERATURE("Warmth", Icons.Rounded.Thermostat, -0.8f, 0.8f, true, 0f),
-    FADE("Fade", Icons.Rounded.Opacity, 0f, 0.6f, false, 0f),
-    GRAIN("Grain", Icons.Rounded.Grain, 0f, 1.5f, false, 1f),
-    VIGNETTE("Vignette", Icons.Rounded.Vignette, 0f, 1.5f, false, 1f),
-    BLOOM("Bloom", Icons.Rounded.Flare, 0f, 1.5f, false, 1f),
-    SOFT_BLUR("Soft", Icons.Rounded.BlurOn, 0f, 1.5f, false, 1f),
-    CHROMATIC("Shift", Icons.Rounded.Gradient, 0f, 1.5f, false, 1f),
-    LIGHT_LEAK("Leaks", Icons.Rounded.Brightness7, 0f, 1.5f, false, 1f),
-    DUST("Dust", Icons.Rounded.ScatterPlot, 0f, 1.5f, false, 1f),
-    SCRATCHES("Wear", Icons.Rounded.Texture, 0f, 1.5f, false, 1f),
-    SCANLINES("VHS", Icons.Rounded.Tv, 0f, 1.5f, false, 1f),
+    // BASIC — everyday photographic controls right up front.
+    STRENGTH("Strength", Icons.Rounded.AutoFixHigh, TuneTier.BASIC, 0f, 1f, false, "Controls how strongly the camera's signature look is applied."),
+    EXPOSURE("Exposure", Icons.Rounded.Exposure, TuneTier.BASIC, -1f, 1f, true, "Brightens or darkens the whole photo with smooth highlight roll-off."),
+    CONTRAST("Contrast", Icons.Rounded.Contrast, TuneTier.BASIC, -1f, 1f, true, "Shapes light and dark separation using a filmic S-curve."),
+    HIGHLIGHTS("Highlights", Icons.Rounded.WbSunny, TuneTier.BASIC, -1f, 1f, true, "Recovers bright skies or lifts luminous areas without touching shadows."),
+    SHADOWS("Shadows", Icons.Rounded.Tonality, TuneTier.BASIC, -1f, 1f, true, "Lifts dark details or deepens moody shadows."),
+    SATURATION("Color", Icons.Rounded.Palette, TuneTier.BASIC, -1f, 1f, true, "Adjusts overall color richness all the way down to black and white."),
+    TEMPERATURE("Warmth", Icons.Rounded.Thermostat, TuneTier.BASIC, -1f, 1f, true, "Shifts colors warmer (golden amber) or cooler (crisp blue)."),
+    FADE("Fade", Icons.Rounded.Opacity, TuneTier.BASIC, 0f, 1f, false, "Lifts pure blacks for a soft, matte vintage print look."),
+    GRAIN("Grain", Icons.Rounded.Grain, TuneTier.BASIC, 0f, 1f, false, "Adds organic film grain texture — dial freely on any camera."),
+    VIGNETTE("Vignette", Icons.Rounded.Vignette, TuneTier.BASIC, 0f, 1f, false, "Darkens the edges softly to draw attention toward the center."),
+
+    // ADVANCED — fine color, lens, texture & VHS controls.
+    TINT("Tint", Icons.Rounded.WbTwilight, TuneTier.ADVANCED, -1f, 1f, true, "Balances green (negative) vs magenta (positive) tones."),
+    VIBRANCE("Vibrance", Icons.Rounded.AutoAwesome, TuneTier.ADVANCED, -1f, 1f, true, "Boosts muted colors more than already-rich skin tones."),
+    SHARPNESS("Sharp", Icons.Rounded.Deblur, TuneTier.ADVANCED, 0f, 1f, false, "Enhances crisp edge detail and micro-contrast."),
+    GRAIN_SIZE("Grain size", Icons.Rounded.LensBlur, TuneTier.ADVANCED, 0f, 1f, false, "Switches film grain from ultra-fine micro-texture to chunky vintage clumps."),
+    BLOOM("Bloom", Icons.Rounded.Flare, TuneTier.ADVANCED, 0f, 1f, false, "Adds warm film halation glow around bright highlights and lamps."),
+    SOFT_BLUR("Soft", Icons.Rounded.BlurOn, TuneTier.ADVANCED, 0f, 1f, false, "Creates dreamy vintage lens diffusion across the image."),
+    CHROMATIC("Shift", Icons.Rounded.Gradient, TuneTier.ADVANCED, 0f, 1f, false, "Adds radial red/blue lens fringing toward the corners."),
+    LIGHT_LEAK("Leaks", Icons.Rounded.Brightness7, TuneTier.ADVANCED, 0f, 1f, false, "Burns warm amber-crimson light leaks across the frame edges."),
+    DUST("Dust", Icons.Rounded.ScatterPlot, TuneTier.ADVANCED, 0f, 1f, false, "Sprinkles bright and dark analog dust specks across the film."),
+    SCRATCHES("Wear", Icons.Rounded.Texture, TuneTier.ADVANCED, 0f, 1f, false, "Adds vertical silver film scratches like an old negative."),
+    SCANLINES("Scanlines", Icons.Rounded.Tv, TuneTier.ADVANCED, 0f, 1f, false, "Overlays horizontal analog CRT/VHS scanlines."),
+    CHROMA_BLEED("Bleed", Icons.Rounded.ViewColumn, TuneTier.ADVANCED, 0f, 1f, false, "Smears horizontal RGB color channels like worn magnetic tape."),
+    LINE_JITTER("Jitter", Icons.Rounded.Waves, TuneTier.ADVANCED, 0f, 1f, false, "Adds subtle horizontal wobble and tracking drift across lines."),
+    FLASH_LOOK("Flash", Icons.Rounded.FlashOn, TuneTier.ADVANCED, 0f, 1f, false, "Brightens the center with punchy falloff like a direct camera flash."),
     ;
 
     val span: Float get() = max - min
 
-    fun read(intensity: Float, tweaks: LookTweakState): Float = when (this) {
+    fun read(base: LookParams, intensity: Float, tweaks: LookTweakState): Float = when (this) {
         STRENGTH -> intensity
         EXPOSURE -> tweaks.exposure
         CONTRAST -> tweaks.contrast
+        HIGHLIGHTS -> tweaks.highlights
+        SHADOWS -> tweaks.shadows
         SATURATION -> tweaks.saturation
+        VIBRANCE -> tweaks.vibrance
         TEMPERATURE -> tweaks.temperature
+        TINT -> tweaks.tint
+        SHARPNESS -> tweaks.sharpness
         FADE -> tweaks.fade
-        GRAIN -> if (tweaks.grainEnabled) tweaks.grainStrength else 0f
-        VIGNETTE -> if (tweaks.vignetteEnabled) tweaks.vignetteStrength else 0f
-        BLOOM -> if (tweaks.bloomEnabled) tweaks.bloomStrength else 0f
-        SOFT_BLUR -> if (tweaks.softBlurEnabled) tweaks.softBlurStrength else 0f
-        CHROMATIC -> if (tweaks.chromaticAberrationEnabled) tweaks.chromaticAberrationStrength else 0f
-        LIGHT_LEAK -> if (tweaks.lightLeakEnabled) tweaks.lightLeakStrength else 0f
-        DUST -> if (tweaks.dustEnabled) tweaks.dustStrength else 0f
-        SCRATCHES -> if (tweaks.scratchesEnabled) tweaks.scratchesStrength else 0f
-        SCANLINES -> if (tweaks.scanlinesEnabled) tweaks.scanlinesStrength else 0f
+        GRAIN -> tweaks.grainOverride ?: (base.grain * intensity)
+        GRAIN_SIZE -> tweaks.grainSizeOverride ?: base.grainSize
+        VIGNETTE -> tweaks.vignetteOverride ?: (base.vignette * intensity)
+        BLOOM -> tweaks.bloomOverride ?: (base.bloom * intensity)
+        SOFT_BLUR -> tweaks.softBlurOverride ?: (base.softBlur * intensity)
+        CHROMATIC -> tweaks.chromaticAberrationOverride ?: (base.chromaticAberration * intensity)
+        LIGHT_LEAK -> tweaks.lightLeakOverride ?: (base.lightLeak * intensity)
+        DUST -> tweaks.dustOverride ?: (base.dust * intensity)
+        SCRATCHES -> tweaks.scratchesOverride ?: (base.scratches * intensity)
+        SCANLINES -> tweaks.scanlinesOverride ?: (base.scanlines * intensity)
+        CHROMA_BLEED -> tweaks.chromaBleedOverride ?: (base.chromaBleed * intensity)
+        LINE_JITTER -> tweaks.lineJitterOverride ?: (base.lineJitter * intensity)
+        FLASH_LOOK -> tweaks.flashLookOverride ?: (base.flashLook * intensity)
     }
 
     fun write(newValue: Float, intensity: Float, tweaks: LookTweakState): Pair<Float, LookTweakState> {
         val v = newValue.coerceIn(min, max)
-        val on = v > 0.01f
         return when (this) {
             STRENGTH -> v to tweaks
             EXPOSURE -> intensity to tweaks.copy(exposure = v)
             CONTRAST -> intensity to tweaks.copy(contrast = v)
+            HIGHLIGHTS -> intensity to tweaks.copy(highlights = v)
+            SHADOWS -> intensity to tweaks.copy(shadows = v)
             SATURATION -> intensity to tweaks.copy(saturation = v)
+            VIBRANCE -> intensity to tweaks.copy(vibrance = v)
             TEMPERATURE -> intensity to tweaks.copy(temperature = v)
+            TINT -> intensity to tweaks.copy(tint = v)
+            SHARPNESS -> intensity to tweaks.copy(sharpness = v)
             FADE -> intensity to tweaks.copy(fade = v)
-            GRAIN -> intensity to tweaks.copy(grainEnabled = on, grainStrength = v)
-            VIGNETTE -> intensity to tweaks.copy(vignetteEnabled = on, vignetteStrength = v)
-            BLOOM -> intensity to tweaks.copy(bloomEnabled = on, bloomStrength = v)
-            SOFT_BLUR -> intensity to tweaks.copy(softBlurEnabled = on, softBlurStrength = v)
-            CHROMATIC -> intensity to tweaks.copy(chromaticAberrationEnabled = on, chromaticAberrationStrength = v)
-            LIGHT_LEAK -> intensity to tweaks.copy(lightLeakEnabled = on, lightLeakStrength = v)
-            DUST -> intensity to tweaks.copy(dustEnabled = on, dustStrength = v)
-            SCRATCHES -> intensity to tweaks.copy(scratchesEnabled = on, scratchesStrength = v)
-            SCANLINES -> intensity to tweaks.copy(scanlinesEnabled = on, scanlinesStrength = v)
+            GRAIN -> intensity to tweaks.copy(grainOverride = v)
+            GRAIN_SIZE -> intensity to tweaks.copy(grainSizeOverride = v)
+            VIGNETTE -> intensity to tweaks.copy(vignetteOverride = v)
+            BLOOM -> intensity to tweaks.copy(bloomOverride = v)
+            SOFT_BLUR -> intensity to tweaks.copy(softBlurOverride = v)
+            CHROMATIC -> intensity to tweaks.copy(chromaticAberrationOverride = v)
+            LIGHT_LEAK -> intensity to tweaks.copy(lightLeakOverride = v)
+            DUST -> intensity to tweaks.copy(dustOverride = v)
+            SCRATCHES -> intensity to tweaks.copy(scratchesOverride = v)
+            SCANLINES -> intensity to tweaks.copy(scanlinesOverride = v)
+            CHROMA_BLEED -> intensity to tweaks.copy(chromaBleedOverride = v)
+            LINE_JITTER -> intensity to tweaks.copy(lineJitterOverride = v)
+            FLASH_LOOK -> intensity to tweaks.copy(flashLookOverride = v)
         }
     }
 
-    fun isModified(intensity: Float, tweaks: LookTweakState): Boolean =
-        abs(read(intensity, tweaks) - defaultValue) > 0.02f
+    fun isModified(base: LookParams, intensity: Float, tweaks: LookTweakState): Boolean = when (this) {
+        STRENGTH -> abs(intensity - 1f) > 0.02f
+        EXPOSURE -> abs(tweaks.exposure) > 0.02f
+        CONTRAST -> abs(tweaks.contrast) > 0.02f
+        HIGHLIGHTS -> abs(tweaks.highlights) > 0.02f
+        SHADOWS -> abs(tweaks.shadows) > 0.02f
+        SATURATION -> abs(tweaks.saturation) > 0.02f
+        VIBRANCE -> abs(tweaks.vibrance) > 0.02f
+        TEMPERATURE -> abs(tweaks.temperature) > 0.02f
+        TINT -> abs(tweaks.tint) > 0.02f
+        SHARPNESS -> abs(tweaks.sharpness) > 0.02f
+        FADE -> abs(tweaks.fade) > 0.02f
+        GRAIN -> tweaks.grainOverride != null && abs(tweaks.grainOverride - base.grain * intensity) > 0.02f
+        GRAIN_SIZE -> tweaks.grainSizeOverride != null && abs(tweaks.grainSizeOverride - base.grainSize) > 0.02f
+        VIGNETTE -> tweaks.vignetteOverride != null && abs(tweaks.vignetteOverride - base.vignette * intensity) > 0.02f
+        BLOOM -> tweaks.bloomOverride != null && abs(tweaks.bloomOverride - base.bloom * intensity) > 0.02f
+        SOFT_BLUR -> tweaks.softBlurOverride != null && abs(tweaks.softBlurOverride - base.softBlur * intensity) > 0.02f
+        CHROMATIC -> tweaks.chromaticAberrationOverride != null && abs(tweaks.chromaticAberrationOverride - base.chromaticAberration * intensity) > 0.02f
+        LIGHT_LEAK -> tweaks.lightLeakOverride != null && abs(tweaks.lightLeakOverride - base.lightLeak * intensity) > 0.02f
+        DUST -> tweaks.dustOverride != null && abs(tweaks.dustOverride - base.dust * intensity) > 0.02f
+        SCRATCHES -> tweaks.scratchesOverride != null && abs(tweaks.scratchesOverride - base.scratches * intensity) > 0.02f
+        SCANLINES -> tweaks.scanlinesOverride != null && abs(tweaks.scanlinesOverride - base.scanlines * intensity) > 0.02f
+        CHROMA_BLEED -> tweaks.chromaBleedOverride != null && abs(tweaks.chromaBleedOverride - base.chromaBleed * intensity) > 0.02f
+        LINE_JITTER -> tweaks.lineJitterOverride != null && abs(tweaks.lineJitterOverride - base.lineJitter * intensity) > 0.02f
+        FLASH_LOOK -> tweaks.flashLookOverride != null && abs(tweaks.flashLookOverride - base.flashLook * intensity) > 0.02f
+    }
 
     fun formatValue(value: Float): String {
         val pct = (value * 100).roundToInt()
@@ -168,6 +247,11 @@ enum class TuneParam(
     }
 
     fun normalized(value: Float): Float = ((value - min) / span).coerceIn(0f, 1f)
+
+    companion object {
+        val basic: List<TuneParam> = entries.filter { it.tier == TuneTier.BASIC }
+        val advanced: List<TuneParam> = entries.filter { it.tier == TuneTier.ADVANCED }
+    }
 }
 
 enum class TuneDockTab {
@@ -178,14 +262,15 @@ enum class TuneDockTab {
 
 /**
  * Wraps the photo/viewfinder to enable Snapseed-style gestures:
- * - Drag UP/DOWN anywhere to pick a tool (icon + label floating menu appears only while dragging).
- * - Drag LEFT/RIGHT anywhere to adjust the selected tool smoothly with subtle haptics.
+ * - Drag UP/DOWN anywhere to pick a tool (floating menu shows icons + labels + values).
+ * - Drag LEFT/RIGHT anywhere to adjust smoothly with haptic ticks at steps & zero.
  * - Press & hold without dragging for before/after preview (when [onHoldBeforeAfter] is set).
  */
 @Composable
 fun SnapseedGestureOverlay(
     tuningActive: Boolean,
     activeParam: TuneParam,
+    baseParams: LookParams,
     intensity: Float,
     tweaks: LookTweakState,
     accentColor: Color,
@@ -201,6 +286,7 @@ fun SnapseedGestureOverlay(
 
     val latestTuningActive by rememberUpdatedState(tuningActive)
     val latestParam by rememberUpdatedState(activeParam)
+    val latestBase by rememberUpdatedState(baseParams)
     val latestIntensity by rememberUpdatedState(intensity)
     val latestTweaks by rememberUpdatedState(tweaks)
     val latestOnSelect by rememberUpdatedState(onSelectParam)
@@ -260,7 +346,7 @@ fun SnapseedGestureOverlay(
                         if (abs(accumX) > touchSlop || abs(accumY) > touchSlop) {
                             if (abs(accumX) >= abs(accumY)) {
                                 dragMode = 1
-                                startVal = latestParam.read(latestIntensity, latestTweaks)
+                                startVal = latestParam.read(latestBase, latestIntensity, latestTweaks)
                                 lastStepTick = (startVal * 10f).roundToInt()
                                 crossedZero = false
                                 isAdjustingHorizontally = true
@@ -319,7 +405,7 @@ fun SnapseedGestureOverlay(
             }
         },
     ) {
-        // Ultra-slim M3 top pill readout while tuning (shows icon, label, value & bidirectional bar).
+        // Ultra-slim M3 top pill readout while tuning.
         AnimatedVisibility(
             visible = tuningActive,
             enter = fadeIn(),
@@ -329,7 +415,7 @@ fun SnapseedGestureOverlay(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            val valNow = activeParam.read(intensity, tweaks)
+            val valNow = activeParam.read(baseParams, intensity, tweaks)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -353,7 +439,7 @@ fun SnapseedGestureOverlay(
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = activeParam.label,
+                            text = "${activeParam.label} (${activeParam.tier.label})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFF5EBDD),
@@ -376,7 +462,7 @@ fun SnapseedGestureOverlay(
             }
         }
 
-        // Snapseed floating vertical picker with crisp icons — shown ONLY while dragging vertically.
+        // Snapseed floating vertical picker — shown ONLY while dragging vertically.
         AnimatedVisibility(
             visible = showParamMenu,
             enter = fadeIn(),
@@ -388,8 +474,8 @@ fun SnapseedGestureOverlay(
             val end = (start + 5).coerceAtMost(TuneParam.entries.size)
             Column(
                 modifier = Modifier
-                    .width(220.dp)
-                    .background(Color(0xD8181310), RoundedCornerShape(18.dp))
+                    .width(232.dp)
+                    .background(Color(0xDC181310), RoundedCornerShape(18.dp))
                     .border(1.dp, Color(0x33F5EBDD), RoundedCornerShape(18.dp))
                     .padding(vertical = 8.dp),
             ) {
@@ -421,7 +507,7 @@ fun SnapseedGestureOverlay(
                             )
                         }
                         Text(
-                            text = param.formatValue(param.read(intensity, tweaks)),
+                            text = param.formatValue(param.read(baseParams, intensity, tweaks)),
                             fontFamily = FontFamily.Monospace,
                             color = if (selected) accentColor else Color(0x99CBBBA5),
                             fontSize = 12.sp,
@@ -431,7 +517,6 @@ fun SnapseedGestureOverlay(
             }
         }
 
-        // Subtle gesture hint pill at the bottom edge while idle in Tune mode.
         AnimatedVisibility(
             visible = tuningActive && !showParamMenu && !isAdjustingHorizontally,
             enter = fadeIn(),
@@ -441,7 +526,7 @@ fun SnapseedGestureOverlay(
                 .padding(bottom = 10.dp),
         ) {
             Text(
-                text = "\u2195 tool   \u00B7   \u2194 adjust",
+                text = "\u2195 tool  \u00B7  \u2194 adjust  \u00B7  hold icon for info",
                 fontSize = 10.sp,
                 color = Color(0xDDF5EBDD),
                 modifier = Modifier
@@ -486,7 +571,7 @@ private fun M3ProgressTrack(
         if (param.signed) {
             val zx = size.width * zeroNorm
             drawCircle(
-                color = Color(0xFFFFF8EC).copy(alpha = 0.8f),
+                color = Color(0xFFFFF8EC).copy(alpha = 0.85f),
                 radius = trackH * 0.55f,
                 center = Offset(zx, cy),
             )
@@ -501,8 +586,7 @@ private fun M3ProgressTrack(
 
 /**
  * Clean Material 3 slider supporting direct tap-to-jump and drag scrubbing.
- * For signed parameters (Exposure, Contrast, Color, Warmth), zero sits in the center and the
- * active track fills symmetrically left (negative) or right (positive) from center.
+ * For signed parameters, zero sits in the center and active track fills outward symmetrically.
  */
 @Composable
 fun MaterialCenteredSlider(
@@ -512,37 +596,54 @@ fun MaterialCenteredSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    MaterialRangeSlider(
+        value = value,
+        min = param.min,
+        max = param.max,
+        signed = param.signed,
+        accentColor = accentColor,
+        onValueChange = onValueChange,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun MaterialRangeSlider(
+    value: Float,
+    min: Float,
+    max: Float,
+    signed: Boolean,
+    accentColor: Color,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val horizontalPadPx = with(density) { 14.dp.toPx() }
-    val latestParam by rememberUpdatedState(param)
+    val span = (max - min).coerceAtLeast(0.0001f)
     val latestOnChange by rememberUpdatedState(onValueChange)
     var isDragging by remember { mutableStateOf(false) }
 
-    fun valueForX(x: Float, widthPx: Float, snapZero: Boolean): Float {
+    fun valueForX(x: Float, widthPx: Float): Float {
         val usable = (widthPx - horizontalPadPx * 2f).coerceAtLeast(1f)
         val frac = ((x - horizontalPadPx) / usable).coerceIn(0f, 1f)
-        val raw = latestParam.min + frac * latestParam.span
-        return if (snapZero && latestParam.signed && abs(raw) < latestParam.span * 0.025f) {
-            0f
-        } else {
-            raw
-        }
+        val raw = min + frac * span
+        return if (signed && abs(raw) < span * 0.025f) 0f else raw
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .pointerInput(param) {
+            .height(42.dp)
+            .pointerInput(min, max, signed) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isDragging = true
                     var lastZero = abs(value) < 0.01f
-                    var lastTick = (value * 10f).roundToInt()
+                    var lastTick = ((value - min) / span * 20f).roundToInt()
 
-                    val initial = valueForX(down.position.x, size.width.toFloat(), snapZero = true)
-                    if (latestParam.signed && initial == 0f && !lastZero) {
+                    val initial = valueForX(down.position.x, size.width.toFloat())
+                    if (signed && initial == 0f && !lastZero) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         lastZero = true
                     }
@@ -554,13 +655,13 @@ fun MaterialCenteredSlider(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
                         change.consume()
-                        val next = valueForX(change.position.x, size.width.toFloat(), snapZero = true)
-                        if (latestParam.signed && next == 0f && !lastZero) {
+                        val next = valueForX(change.position.x, size.width.toFloat())
+                        if (signed && next == 0f && !lastZero) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             lastZero = true
                         } else {
-                            if (abs(next) > latestParam.span * 0.04f) lastZero = false
-                            val tick = (next * 10f).roundToInt()
+                            if (abs(next) > span * 0.04f) lastZero = false
+                            val tick = ((next - min) / span * 20f).roundToInt()
                             if (tick != lastTick) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 lastTick = tick
@@ -577,15 +678,14 @@ fun MaterialCenteredSlider(
             val usable = (size.width - horizontalPadPx * 2f).coerceAtLeast(1f)
             val cy = size.height / 2f
             val trackH = 10.dp.toPx()
-            val norm = param.normalized(value)
-            val zeroNorm = param.normalized(0f)
+            val norm = ((value - min) / span).coerceIn(0f, 1f)
+            val zeroNorm = ((0f - min) / span).coerceIn(0f, 1f)
 
             val trackStartX = horizontalPadPx
             val trackEndX = size.width - horizontalPadPx
             val thumbX = trackStartX + usable * norm
             val zeroX = trackStartX + usable * zeroNorm
 
-            // Inactive M3 capsule track
             drawRoundRect(
                 color = Color(0x38F5EBDD),
                 topLeft = Offset(trackStartX, cy - trackH / 2f),
@@ -593,9 +693,8 @@ fun MaterialCenteredSlider(
                 cornerRadius = CornerRadius(trackH / 2f),
             )
 
-            // Active M3 track (grows outward from zero center for signed params!)
-            val fillStart = if (param.signed) minOf(zeroX, thumbX) else trackStartX
-            val fillWidth = if (param.signed) abs(thumbX - zeroX) else (thumbX - trackStartX)
+            val fillStart = if (signed) minOf(zeroX, thumbX) else trackStartX
+            val fillWidth = if (signed) abs(thumbX - zeroX) else (thumbX - trackStartX)
             if (fillWidth > 1f) {
                 drawRoundRect(
                     color = accentColor,
@@ -605,8 +704,7 @@ fun MaterialCenteredSlider(
                 )
             }
 
-            // Center zero marker dot for signed params
-            if (param.signed) {
+            if (signed) {
                 drawCircle(
                     color = Color(0xFFF5EBDD).copy(alpha = 0.85f),
                     radius = 2.6.dp.toPx(),
@@ -614,29 +712,14 @@ fun MaterialCenteredSlider(
                 )
             }
 
-            // M3 stop dots at track edges
-            drawCircle(
-                color = Color(0xFFF5EBDD).copy(alpha = 0.45f),
-                radius = 2.dp.toPx(),
-                center = Offset(trackStartX + 4.dp.toPx(), cy),
-            )
-            drawCircle(
-                color = Color(0xFFF5EBDD).copy(alpha = 0.45f),
-                radius = 2.dp.toPx(),
-                center = Offset(trackEndX - 4.dp.toPx(), cy),
-            )
+            drawCircle(color = Color(0xFFF5EBDD).copy(alpha = 0.45f), radius = 2.dp.toPx(), center = Offset(trackStartX + 4.dp.toPx(), cy))
+            drawCircle(color = Color(0xFFF5EBDD).copy(alpha = 0.45f), radius = 2.dp.toPx(), center = Offset(trackEndX - 4.dp.toPx(), cy))
 
-            // M3 expressive vertical pill thumb with soft drag halo
             val thumbW = if (isDragging) 6.dp.toPx() else 5.dp.toPx()
             val thumbH = if (isDragging) 28.dp.toPx() else 24.dp.toPx()
             if (isDragging) {
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.24f),
-                    radius = 20.dp.toPx(),
-                    center = Offset(thumbX, cy),
-                )
+                drawCircle(color = accentColor.copy(alpha = 0.24f), radius = 20.dp.toPx(), center = Offset(thumbX, cy))
             }
-            // Subtle dark halo separating thumb from track (M3 style gap)
             drawRoundRect(
                 color = Color(0xFF1F1915),
                 topLeft = Offset(thumbX - (thumbW + 5.dp.toPx()) / 2f, cy - (thumbH + 2.dp.toPx()) / 2f),
@@ -648,24 +731,27 @@ fun MaterialCenteredSlider(
                 topLeft = Offset(thumbX - thumbW / 2f, cy - thumbH / 2f),
                 size = Size(thumbW, thumbH),
                 cornerRadius = CornerRadius(thumbW / 2f),
-                style = androidx.compose.ui.graphics.drawscope.Fill,
             )
         }
     }
 }
 
 /**
- * Compact Snapseed-style bottom dock with icon tool strip, bidirectional M3 slider,
- * icon-driven Frame & Date strips, and action bar.
+ * Compact Snapseed-style bottom dock featuring:
+ * - Basic / Advanced toggle split so everyday controls are effortless and pro tools stay one tap away.
+ * - Long-press info tooltips on every tool icon (plus an explicit info button next to the label).
+ * - Full editable Frame builder (style, color swatches, thickness slider, inner hairline, sprockets, caption).
+ * - Date stamp controls with color dots and corner arrows.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SnapseedBottomDock(
     accentHex: Long,
     activeParam: TuneParam,
+    baseParams: LookParams,
     intensity: Float,
     tweaks: LookTweakState,
     dateStamp: DateStampConfig,
-    baseFrameStyle: FrameStyle,
     onSelectParam: (TuneParam) -> Unit,
     onValueChange: (TuneParam, Float) -> Unit,
     onTweaksChange: (LookTweakState) -> Unit,
@@ -677,8 +763,24 @@ fun SnapseedBottomDock(
 ) {
     val accentColor = Color(accentHex)
     var activeTab by remember { mutableStateOf(TuneDockTab.DIAL) }
+    var activeTier by remember { mutableStateOf(activeParam.tier) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showDateTextDialog by remember { mutableStateOf(false) }
+    var showCaptionDialog by remember { mutableStateOf(false) }
+    var tooltipBanner by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val activeFrame = tweaks.frameOverride ?: baseParams.frame
+
+    LaunchedEffect(tooltipBanner) {
+        if (tooltipBanner != null) {
+            delay(3600)
+            tooltipBanner = null
+        }
+    }
+
+    LaunchedEffect(activeParam) {
+        activeTier = activeParam.tier
+    }
 
     Column(
         modifier = modifier
@@ -687,42 +789,84 @@ fun SnapseedBottomDock(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Long-press info tooltip banner.
+        AnimatedVisibility(visible = tooltipBanner != null, enter = fadeIn(), exit = fadeOut()) {
+            tooltipBanner?.let { (title, body) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF2E241D), RoundedCornerShape(12.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .clickable { tooltipBanner = null }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(title, color = Color(0xFFFFF4E2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(body, color = Color(0xFFD6C7B2), fontSize = 11.sp, lineHeight = 14.sp)
+                    }
+                }
+            }
+        }
+
         when (activeTab) {
             TuneDockTab.DIAL -> {
-                // Active tool label + signed readout directly above its M3 slider.
-                val curVal = activeParam.read(intensity, tweaks)
+                val curVal = activeParam.read(baseParams, intensity, tweaks)
+                // Active tool label + info icon + value + Basic/Advanced segmented pill.
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.clickable {
+                            tooltipBanner = activeParam.label to activeParam.tooltip
+                        },
                     ) {
-                        Icon(
-                            imageVector = activeParam.icon,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Icon(activeParam.icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+                        Text(activeParam.label, color = Color(0xFFF5EBDD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = activeParam.label,
-                            color = Color(0xFFF5EBDD),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = activeParam.formatValue(curVal),
+                            fontFamily = FontFamily.Monospace,
+                            color = accentColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
                         )
+                        Icon(Icons.Rounded.Info, contentDescription = "Info", tint = Color(0x99CBBBA5), modifier = Modifier.size(14.dp))
                     }
-                    Text(
-                        text = activeParam.formatValue(curVal),
-                        fontFamily = FontFamily.Monospace,
-                        color = accentColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+
+                    // Basic | Advanced compact toggle pill.
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x22FFFFFF))
+                            .padding(2.dp),
+                    ) {
+                        TuneTier.entries.forEach { tier ->
+                            val selected = activeTier == tier
+                            Text(
+                                text = tier.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) Color(0xFF1A1512) else Color(0xFFD6C7B2),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) accentColor else Color.Transparent)
+                                    .clickable {
+                                        activeTier = tier
+                                        val list = if (tier == TuneTier.BASIC) TuneParam.basic else TuneParam.advanced
+                                        if (activeParam !in list) onSelectParam(list.first())
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
 
-                // Material 3 bidirectional slider.
                 MaterialCenteredSlider(
                     param = activeParam,
                     value = curVal,
@@ -730,16 +874,16 @@ fun SnapseedBottomDock(
                     onValueChange = { onValueChange(activeParam, it) },
                 )
 
-                // Snapseed-style icon + short label tool strip.
+                val visibleTools = if (activeTier == TuneTier.BASIC) TuneParam.basic else TuneParam.advanced
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TuneParam.entries.forEach { param ->
+                    visibleTools.forEach { param ->
                         val selected = param == activeParam
-                        val modified = param.isModified(intensity, tweaks)
+                        val modified = param.isModified(baseParams, intensity, tweaks)
                         IconToolButton(
                             icon = param.icon,
                             label = param.label,
@@ -747,42 +891,158 @@ fun SnapseedBottomDock(
                             modified = modified,
                             accentColor = accentColor,
                             onClick = { onSelectParam(param) },
+                            onLongClick = { tooltipBanner = param.label to param.tooltip },
                         )
                     }
                 }
             }
 
             TuneDockTab.FRAME -> {
-                val selectedFrame = tweaks.frameStyleOverride ?: baseFrameStyle
+                // Thickness slider when a frame style is active.
+                if (activeFrame.style != FrameStyle.NONE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.LineWeight, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+                            Text("Border width", color = Color(0xFFF5EBDD), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            text = "${(activeFrame.thickness * 100).roundToInt()}%",
+                            fontFamily = FontFamily.Monospace,
+                            color = accentColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    MaterialRangeSlider(
+                        value = activeFrame.thickness,
+                        min = 0.02f,
+                        max = 0.14f,
+                        signed = false,
+                        accentColor = accentColor,
+                        onValueChange = { w ->
+                            onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(thickness = w)))
+                        },
+                    )
+                }
+
+                // Frame style icons + options + color dot swatches.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FrameStyle.entries.forEach { style ->
                         val icon = when (style) {
                             FrameStyle.NONE -> Icons.Rounded.Close
-                            FrameStyle.INSTANT_WHITE -> Icons.Rounded.CropPortrait
+                            FrameStyle.INSTANT -> Icons.Rounded.CropPortrait
                             FrameStyle.FILM_BORDER -> Icons.Rounded.FilterFrames
-                            FrameStyle.DARK_MATTE -> Icons.Rounded.CropDin
+                            FrameStyle.MATTE -> Icons.Rounded.CropDin
+                            FrameStyle.FINE_LINE -> Icons.Rounded.BorderInner
+                            FrameStyle.ROUNDED -> Icons.Rounded.RoundedCorner
                         }
                         IconToolButton(
                             icon = icon,
                             label = style.label,
-                            selected = tweaks.frameEnabled && selectedFrame == style,
+                            selected = activeFrame.style == style,
                             modified = false,
                             accentColor = accentColor,
                             onClick = {
-                                onTweaksChange(
-                                    tweaks.copy(
-                                        frameEnabled = style != FrameStyle.NONE,
-                                        frameStyleOverride = style,
-                                    ),
-                                )
+                                onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(style = style)))
+                            },
+                            onLongClick = {
+                                tooltipBanner = "${style.label} frame" to when (style) {
+                                    FrameStyle.NONE -> "No border around your photo."
+                                    FrameStyle.INSTANT -> "Classic instant print border with a wide bottom chin for captions."
+                                    FrameStyle.FILM_BORDER -> "35mm-style frame with optional side sprocket holes."
+                                    FrameStyle.MATTE -> "Gallery museum matte border with an optional bevel line."
+                                    FrameStyle.FINE_LINE -> "Minimal editorial border with an outer hairline rule."
+                                    FrameStyle.ROUNDED -> "Soft rounded-corner vintage print mount."
+                                }
                             },
                         )
+                    }
+
+                    if (activeFrame.style != FrameStyle.NONE) {
+                        IconToolButton(
+                            icon = Icons.Rounded.BorderInner,
+                            label = "Line",
+                            selected = activeFrame.innerBorder,
+                            modified = false,
+                            accentColor = accentColor,
+                            onClick = {
+                                onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(innerBorder = !activeFrame.innerBorder)))
+                            },
+                            onLongClick = {
+                                tooltipBanner = "Inner hairline" to "Draws a subtle crisp line around the photo edge."
+                            },
+                        )
+                        if (activeFrame.style == FrameStyle.FILM_BORDER) {
+                            IconToolButton(
+                                icon = Icons.Rounded.ViewColumn,
+                                label = "Holes",
+                                selected = activeFrame.sprocketHoles,
+                                modified = false,
+                                accentColor = accentColor,
+                                onClick = {
+                                    onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(sprocketHoles = !activeFrame.sprocketHoles)))
+                                },
+                                onLongClick = {
+                                    tooltipBanner = "Sprocket holes" to "Adds classic film-strip perforations along both sides."
+                                },
+                            )
+                        }
+                        IconToolButton(
+                            icon = Icons.Rounded.Edit,
+                            label = "Caption",
+                            selected = !activeFrame.captionText.isNullOrBlank(),
+                            modified = false,
+                            accentColor = accentColor,
+                            onClick = { showCaptionDialog = true },
+                            onLongClick = {
+                                tooltipBanner = "Frame caption" to "Adds an italic serif note underneath the photo."
+                            },
+                        )
+                        FrameColor.entries.forEach { color ->
+                            val selected = activeFrame.color == color
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .width(46.dp)
+                                    .clickable {
+                                        onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(color = color)))
+                                    },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) accentColor else Color(0x55F5EBDD),
+                                            shape = CircleShape,
+                                        )
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(color.argb)),
+                                )
+                                Text(
+                                    text = color.label,
+                                    fontSize = 10.sp,
+                                    color = if (selected) Color(0xFFFFF8EC) else Color(0xFFCBBBA5),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -802,6 +1062,9 @@ fun SnapseedBottomDock(
                         modified = false,
                         accentColor = accentColor,
                         onClick = { onDateStampChange(dateStamp.copy(enabled = !dateStamp.enabled)) },
+                        onLongClick = {
+                            tooltipBanner = "Date stamp" to "Burns a glowing retro quartz or camcorder timestamp onto the photo."
+                        },
                     )
                     if (dateStamp.enabled) {
                         IconToolButton(
@@ -811,20 +1074,22 @@ fun SnapseedBottomDock(
                             modified = false,
                             accentColor = accentColor,
                             onClick = { showDateTextDialog = true },
+                            onLongClick = {
+                                tooltipBanner = "Custom text" to "Enter any vintage date or note, or leave blank for today's date."
+                            },
                         )
-                        // Visual color swatch dots instead of text chips.
                         DateStampColor.entries.forEach { c ->
                             val selected = dateStamp.color == c
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
-                                    .width(50.dp)
+                                    .width(46.dp)
                                     .clickable { onDateStampChange(dateStamp.copy(color = c)) },
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(36.dp)
                                         .clip(CircleShape)
                                         .border(
                                             width = if (selected) 2.5.dp else 1.dp,
@@ -835,15 +1100,9 @@ fun SnapseedBottomDock(
                                         .clip(CircleShape)
                                         .background(Color(c.argb)),
                                 )
-                                Text(
-                                    text = c.label,
-                                    fontSize = 10.sp,
-                                    color = if (selected) Color(0xFFFFF8EC) else Color(0xFFCBBBA5),
-                                    maxLines = 1,
-                                )
+                                Text(c.label, fontSize = 10.sp, color = if (selected) Color(0xFFFFF8EC) else Color(0xFFCBBBA5), maxLines = 1)
                             }
                         }
-                        // Position arrows.
                         DateStampPosition.entries.forEach { p ->
                             val icon = when (p) {
                                 DateStampPosition.BOTTOM_RIGHT -> Icons.Rounded.SouthEast
@@ -862,6 +1121,7 @@ fun SnapseedBottomDock(
                                 modified = false,
                                 accentColor = accentColor,
                                 onClick = { onDateStampChange(dateStamp.copy(position = p)) },
+                                onLongClick = { tooltipBanner = "Position" to "Places the date stamp in the ${p.label.lowercase()} corner." },
                             )
                         }
                     }
@@ -882,6 +1142,7 @@ fun SnapseedBottomDock(
                     selected = activeTab == TuneDockTab.DIAL,
                     accentColor = accentColor,
                     onClick = { activeTab = TuneDockTab.DIAL },
+                    onLongClick = { tooltipBanner = "Adjust" to "Switch between Basic and Advanced editing controls." },
                 )
                 DockTabIcon(
                     icon = Icons.Rounded.FilterFrames,
@@ -889,6 +1150,7 @@ fun SnapseedBottomDock(
                     selected = activeTab == TuneDockTab.FRAME,
                     accentColor = accentColor,
                     onClick = { activeTab = TuneDockTab.FRAME },
+                    onLongClick = { tooltipBanner = "Frames" to "Choose frame style, border color, thickness, sprocket holes, and caption." },
                 )
                 DockTabIcon(
                     icon = Icons.Rounded.DateRange,
@@ -896,24 +1158,41 @@ fun SnapseedBottomDock(
                     selected = activeTab == TuneDockTab.DATE,
                     accentColor = accentColor,
                     onClick = { activeTab = TuneDockTab.DATE },
+                    onLongClick = { tooltipBanner = "Date stamp" to "Customize the retro quartz or camcorder timestamp." },
                 )
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onReset) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = onReset,
+                            onLongClick = { tooltipBanner = "Reset" to "Clears all tweaks back to this camera's default look." },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset", tint = Color(0xFFD6C7B2))
                 }
-                IconButton(onClick = { showSaveDialog = true }) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = { showSaveDialog = true },
+                            onLongClick = { tooltipBanner = "Save preset" to "Saves these exact adjustments as a new camera on My cameras." },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save preset", tint = Color(0xFFD6C7B2))
                 }
                 Spacer(Modifier.width(4.dp))
                 IconButton(
                     onClick = onDone,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(accentColor, CircleShape),
+                    modifier = Modifier.size(40.dp).background(accentColor, CircleShape),
                 ) {
                     Icon(Icons.Rounded.Check, contentDescription = "Done", tint = Color(0xFF1A1512))
                 }
@@ -952,19 +1231,46 @@ fun SnapseedBottomDock(
                         onDateStampChange(dateStamp.copy(customDateText = text.ifBlank { null }))
                         showDateTextDialog = false
                     },
-                ) {
-                    Text("Apply")
-                }
+                ) { Text("Apply") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showDateTextDialog = false }) {
-                    Text("Cancel")
-                }
+                OutlinedButton(onClick = { showDateTextDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showCaptionDialog) {
+        var caption by remember(activeFrame.captionText) { mutableStateOf(activeFrame.captionText.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showCaptionDialog = false },
+            title = { Text("Frame caption") },
+            text = {
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it },
+                    label = { Text("Caption under photo") },
+                    placeholder = { Text("e.g. Goa, December '26") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onTweaksChange(
+                            tweaks.copy(frameOverride = activeFrame.copy(captionText = caption.ifBlank { null })),
+                        )
+                        showCaptionDialog = false
+                    },
+                ) { Text("Apply") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showCaptionDialog = false }) { Text("Cancel") }
             },
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun IconToolButton(
     icon: ImageVector,
@@ -973,14 +1279,22 @@ private fun IconToolButton(
     modified: Boolean,
     accentColor: Color,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
+    val haptics = LocalHapticFeedback.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .width(56.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
             .padding(vertical = 3.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1024,6 +1338,7 @@ private fun IconToolButton(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DockTabIcon(
     icon: ImageVector,
@@ -1031,13 +1346,22 @@ private fun DockTabIcon(
     selected: Boolean,
     accentColor: Color,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
-    IconButton(
-        onClick = onClick,
+    val haptics = LocalHapticFeedback.current
+    Box(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(if (selected) accentColor.copy(alpha = 0.22f) else Color.Transparent),
+            .background(if (selected) accentColor.copy(alpha = 0.22f) else Color.Transparent)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,

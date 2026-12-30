@@ -42,6 +42,8 @@ fun CameraIllustration(
             CameraBodyType.ANTIQUE_BOX -> drawAntiqueBox(accent, secondary)
             CameraBodyType.NOIR_TLR -> drawNoirTlr(accent, secondary)
             CameraBodyType.CAMCORDER_88 -> drawCamcorder88(accent, secondary)
+            CameraBodyType.RANGEFINDER_NIGHT -> drawRangefinderNight(accent, secondary)
+            CameraBodyType.COMPACT_SAGE -> drawCompactSage(accent, secondary)
         }
     }
 }
@@ -343,4 +345,52 @@ private fun DrawScope.drawCamcorder88(accent: Color, secondary: Color) {
     )
     // Big matte lens hood
     drawLensBarrel(Offset(w * 0.52f, h * 0.52f), w * 0.20f, Color(0xFF6B707A), Color(0xFF2B4D70))
+}
+
+private fun DrawScope.drawRangefinderNight(accent: Color, secondary: Color) {
+    val w = size.width
+    val h = size.height
+    drawRoundRect(Color(0xFF151924), Offset(w * 0.68f, h * 0.26f), Size(w * 0.13f, h * 0.07f), CornerRadius(5f))
+    // Brushed gunmetal top plate
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF3E4960), secondary)),
+        topLeft = Offset(w * 0.11f, h * 0.32f),
+        size = Size(w * 0.78f, h * 0.16f),
+        cornerRadius = CornerRadius(w * 0.05f),
+    )
+    // Midnight body with glowing cyan trim
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF1A2232), Color(0xFF0E131D))),
+        topLeft = Offset(w * 0.11f, h * 0.45f),
+        size = Size(w * 0.78f, h * 0.40f),
+        cornerRadius = CornerRadius(w * 0.05f),
+    )
+    drawRect(accent, Offset(w * 0.11f, h * 0.45f), Size(w * 0.78f, h * 0.025f))
+    drawCircle(Color(0xFFD95A96), w * 0.026f, Offset(w * 0.22f, h * 0.40f))
+    drawRoundRect(Color(0xFF131822), Offset(w * 0.62f, h * 0.36f), Size(w * 0.15f, h * 0.07f), CornerRadius(4f))
+    drawLensBarrel(Offset(w * 0.46f, h * 0.62f), w * 0.20f, accent, Color(0xFF285C6E))
+}
+
+private fun DrawScope.drawCompactSage(accent: Color, secondary: Color) {
+    val w = size.width
+    val h = size.height
+    drawRoundRect(Color(0xFFE6DEC9), Offset(w * 0.70f, h * 0.28f), Size(w * 0.10f, h * 0.06f), CornerRadius(6f))
+    // Soft sage shell
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(accent, secondary)),
+        topLeft = Offset(w * 0.13f, h * 0.33f),
+        size = Size(w * 0.74f, h * 0.50f),
+        cornerRadius = CornerRadius(w * 0.10f),
+    )
+    // Cream vertical leather grip
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFFF3ECDD), Color(0xFFD8CEBC))),
+        topLeft = Offset(w * 0.13f, h * 0.33f),
+        size = Size(w * 0.22f, h * 0.50f),
+        cornerRadius = CornerRadius(w * 0.08f),
+    )
+    // Minimal flash + viewfinder pill
+    drawRoundRect(Color(0xFFF8F4E8), Offset(w * 0.44f, h * 0.38f), Size(w * 0.18f, h * 0.065f), CornerRadius(6f))
+    drawRoundRect(Color(0xFF243028), Offset(w * 0.67f, h * 0.38f), Size(w * 0.11f, h * 0.065f), CornerRadius(6f))
+    drawLensBarrel(Offset(w * 0.58f, h * 0.62f), w * 0.18f, Color(0xFFEDE6D6), Color(0xFF476950))
 }

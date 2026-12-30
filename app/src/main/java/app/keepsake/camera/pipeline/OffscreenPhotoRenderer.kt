@@ -43,7 +43,7 @@ object OffscreenPhotoRenderer {
             val shaded = renderBitmapOnGpu(decoded, params, seed)
             val finalBitmap = PhotoOverlayRenderer.applyOverlays(
                 source = shaded,
-                frameStyle = params.frameStyle,
+                frame = params.frame,
                 dateStamp = dateStamp,
                 takenAtMs = takenAtMs,
             )
@@ -71,7 +71,7 @@ object OffscreenPhotoRenderer {
         val shaded = renderBitmapOnGpu(source, params, seed)
         val out = PhotoOverlayRenderer.applyOverlays(
             source = shaded,
-            frameStyle = params.frameStyle,
+            frame = params.frame,
             dateStamp = dateStamp,
             takenAtMs = takenAtMs,
         )

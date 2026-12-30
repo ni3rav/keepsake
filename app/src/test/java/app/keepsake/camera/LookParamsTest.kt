@@ -1,19 +1,19 @@
 package app.keepsake.camera
 
 import app.keepsake.camera.pipeline.BuiltInCameras
+import app.keepsake.camera.pipeline.FrameConfig
 import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.LookParams
 import app.keepsake.camera.pipeline.LookTweakState
 import app.keepsake.camera.pipeline.resolveEffectiveParams
 import app.keepsake.camera.ui.TuneParam
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LookParamsTest {
     @Test
-    fun zeroIntensityDisablesLookEffects() {
+    fun zeroIntensityDisablesBaseLookEffects() {
         val eff = resolveEffectiveParams(
             base = BuiltInCameras.GOLDEN_SUMMER.baseParams,
             intensity = 0f,
@@ -25,15 +25,19 @@ class LookParamsTest {
     }
 
     @Test
-    fun togglingEffectOffZeroesItOut() {
-        val base = LookParams(grain = 0.5f, vignette = 0.4f, frameStyle = FrameStyle.INSTANT_WHITE)
+    fun directOverrideWorksEvenWhenBaseEffectIsZero() {
+        val base = LookParams(grain = 0f, dust = 0f, frame = FrameConfig(style = FrameStyle.INSTANT))
         val eff = resolveEffectiveParams(
             base = base,
             intensity = 1f,
-            tweaks = LookTweakState(grainEnabled = false, frameEnabled = false),
+            tweaks = LookTweakState(
+                grainOverride = 0.72f,
+                dustOverride = 0.45f,
+                frameOverride = FrameConfig(style = FrameStyle.NONE),
+            ),
         )
-        assertEquals(0f, eff.grain, 0.0001f)
-        assertEquals(0.4f, eff.vignette, 0.0001f)
+        assertEquals(0.72f, eff.grain, 0.0001f)
+        assertEquals(0.45f, eff.dust, 0.0001f)
         assertEquals(FrameStyle.NONE, eff.frameStyle)
     }
 
@@ -50,15 +54,17 @@ class LookParamsTest {
     }
 
     @Test
-    fun tuneParamReadWriteAndZeroDisablesEffect() {
+    fun tuneParamReadWriteAndTiersWorkCleanly() {
+        val base = BuiltInCameras.PORTRAIT_70.baseParams
         val (i1, t1) = TuneParam.EXPOSURE.write(0.35f, 1f, LookTweakState())
         assertEquals(1f, i1, 0.0001f)
-        assertEquals(0.35f, TuneParam.EXPOSURE.read(i1, t1), 0.0001f)
+        assertEquals(0.35f, TuneParam.EXPOSURE.read(base, i1, t1), 0.0001f)
         assertEquals("+35", TuneParam.EXPOSURE.formatValue(0.35f))
-        assertTrue(TuneParam.EXPOSURE.isModified(i1, t1))
+        assertTrue(TuneParam.EXPOSURE.isModified(base, i1, t1))
 
-        val (_, t2) = TuneParam.GRAIN.write(0f, i1, t1)
-        assertFalse(t2.grainEnabled)
-        assertEquals(0f, TuneParam.GRAIN.read(i1, t2), 0.0001f)
+        val (_, t2) = TuneParam.DUST.write(0.6f, i1, t1)
+        assertEquals(0.6f, TuneParam.DUST.read(base, i1, t2), 0.0001f)
+        assertTrue(TuneParam.basic.isNotEmpty())
+        assertTrue(TuneParam.advanced.isNotEmpty())
     }
 }

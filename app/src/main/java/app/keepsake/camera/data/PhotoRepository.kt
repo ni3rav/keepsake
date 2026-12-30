@@ -22,7 +22,10 @@ data class KeepsakePhoto(
     val takenAtMs: Long,
 )
 
-/** Manages saving, reading, listing, and deleting photos under Pictures/Keepsake. */
+/**
+ * Manages saving, reading, listing, and deleting photos under DCIM/Keepsake so photos stay
+ * safely accessible even if app data/cache is cleared. Also lists legacy Pictures/Keepsake photos.
+ */
 class PhotoRepository(private val context: Context) {
 
     suspend fun saveJpeg(jpeg: ByteArray, takenAt: Long = System.currentTimeMillis()): Uri =
@@ -38,13 +41,13 @@ class PhotoRepository(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.put(
                     MediaStore.Images.Media.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME",
+                    "${Environment.DIRECTORY_DCIM}/$ALBUM_NAME",
                 )
                 values.put(MediaStore.Images.Media.IS_PENDING, 1)
             } else {
                 @Suppress("DEPRECATION")
                 val albumDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
                     ALBUM_NAME,
                 )
                 if (!albumDir.exists() && !albumDir.mkdirs()) {
@@ -110,12 +113,18 @@ class PhotoRepository(private val context: Context) {
         val selection: String
         val selectionArgs: Array<String>
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
-            selectionArgs = arrayOf("${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME%")
+            selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+            selectionArgs = arrayOf(
+                "${Environment.DIRECTORY_DCIM}/$ALBUM_NAME%",
+                "${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME%",
+            )
         } else {
             @Suppress("DEPRECATION")
-            selection = "${MediaStore.Images.Media.DATA} LIKE ?"
-            selectionArgs = arrayOf("%/${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME/%")
+            selection = "${MediaStore.Images.Media.DATA} LIKE ? OR ${MediaStore.Images.Media.DATA} LIKE ?"
+            selectionArgs = arrayOf(
+                "%/${Environment.DIRECTORY_DCIM}/$ALBUM_NAME/%",
+                "%/${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME/%",
+            )
         }
         val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
 
@@ -143,6 +152,7 @@ class PhotoRepository(private val context: Context) {
 
     companion object {
         const val ALBUM_NAME = "Keepsake"
+        const val SAVE_FOLDER_LABEL = "DCIM/Keepsake"
 
         fun buildFileName(takenAt: Long): String {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(takenAt))

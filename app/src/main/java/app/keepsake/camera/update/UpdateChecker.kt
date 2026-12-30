@@ -16,7 +16,10 @@ import java.net.URL
 import java.security.MessageDigest
 
 sealed interface UpdateCheckResult {
-    data class UpdateAvailable(val release: ReleaseInfo) : UpdateCheckResult
+    data class UpdateAvailable(
+        val release: ReleaseInfo,
+        val cachedApk: File? = null,
+    ) : UpdateCheckResult
     data object UpToDate : UpdateCheckResult
     data object Offline : UpdateCheckResult
     data class Error(val message: String) : UpdateCheckResult
@@ -43,14 +46,19 @@ private data class GitHubAsset(
     @SerialName("browser_download_url") val downloadUrl: String = "",
 )
 
-/** Pure version comparison and SHA-256 checksum helpers (unit-tested on JVM). */
+/** Pure version comparison, SHA-256 checksum, and update cache cleanup helpers (unit-tested on JVM). */
 object UpdateUtils {
     private val versionRegex = Regex("""^v?(\d+)\.(\d+)\.(\d+)""")
+    private val cachedApkRegex = Regex("""^keepsake-(.+)\.apk$""")
 
     fun parseVersion(tag: String): Triple<Int, Int, Int>? {
         val match = versionRegex.find(tag.trim()) ?: return null
         val (maj, min, patch) = match.destructured
-        return Triple(maj.toIntOrNull() ?: return null, min.toIntOrNull() ?: return null, patch.toIntOrNull() ?: return null)
+        return Triple(
+            maj.toIntOrNull() ?: return null,
+            min.toIntOrNull() ?: return null,
+            patch.toIntOrNull() ?: return null,
+        )
     }
 
     /** Returns true if [candidateTag] represents a strictly newer version than [currentVersion]. */
@@ -66,6 +74,34 @@ object UpdateUtils {
 
     fun normalizeVersionLabel(tag: String): String = tag.trim().removePrefix("v")
 
+    fun apkFileNameFor(versionName: String): String = "keepsake-${normalizeVersionLabel(versionName)}.apk"
+
+    /**
+     * Deletes stale cached update APKs in [updatesDir], keeping only [keepVersion] (if specified).
+     * Also removes any APK whose version is <= [currentVersion].
+     */
+    fun cleanupOldApks(
+        updatesDir: File,
+        currentVersion: String,
+        keepVersion: String? = null,
+    ): Int {
+        if (!updatesDir.exists()) return 0
+        val normalizedKeep = keepVersion?.let(::normalizeVersionLabel)
+        var deleted = 0
+        updatesDir.listFiles().orEmpty().forEach { file ->
+            if (!file.isFile) return@forEach
+            val match = cachedApkRegex.matchEntire(file.name) ?: return@forEach
+            val ver = match.groupValues[1]
+            val shouldKeep = normalizedKeep != null &&
+                ver == normalizedKeep &&
+                isNewerVersion(ver, currentVersion)
+            if (!shouldKeep) {
+                if (file.delete()) deleted++
+            }
+        }
+        return deleted
+    }
+
     /** Parses `<sha256>  keepsake.apk` or a bare 64-char hex digest. */
     fun parseSha256(raw: String): String? {
         val token = raw.trim().split(Regex("\\s+")).firstOrNull()?.lowercase() ?: return null
@@ -78,6 +114,7 @@ object UpdateUtils {
     }
 
     fun verifySha256(file: File, expectedHex: String): Boolean {
+        if (!file.exists() || file.length() == 0L) return false
         val expected = parseSha256(expectedHex) ?: return false
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
@@ -100,6 +137,28 @@ class UpdateChecker(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    private fun updatesDir(): File = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    /** Removes any already-installed or stale update APKs from cache to avoid wasting storage. */
+    suspend fun cleanupStaleDownloads(keepVersion: String? = null) = withContext(Dispatchers.IO) {
+        UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion)
+    }
+
+    /** Returns a cached APK if it exists and matches the latest release checksum, else null. */
+    suspend fun findVerifiedCachedApk(release: ReleaseInfo): File? = withContext(Dispatchers.IO) {
+        val candidate = File(updatesDir(), UpdateUtils.apkFileNameFor(release.versionName))
+        if (!candidate.exists() || candidate.length() == 0L) return@withContext null
+        val expectedHash = runCatching {
+            UpdateUtils.parseSha256(downloadText(release.sha256Url))
+        }.getOrNull() ?: return@withContext null
+        if (UpdateUtils.verifySha256(candidate, expectedHash)) {
+            candidate
+        } else {
+            candidate.delete()
+            null
+        }
+    }
+
     /** Checks the latest GitHub release and clearly separates up-to-date from offline/error. */
     suspend fun checkLatestRelease(): UpdateCheckResult = withContext(Dispatchers.IO) {
         if (repo.isBlank()) return@withContext UpdateCheckResult.Error("Update repository is not set.")
@@ -119,21 +178,26 @@ class UpdateChecker(
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val release = json.decodeFromString<GitHubRelease>(body)
                 if (!UpdateUtils.isNewerVersion(release.tagName, currentVersion)) {
+                    UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = null)
                     return@withContext UpdateCheckResult.UpToDate
                 }
                 val apkAsset = release.assets.firstOrNull { it.name == "keepsake.apk" }
                     ?: return@withContext UpdateCheckResult.Error("Release is missing keepsake.apk.")
                 val shaAsset = release.assets.firstOrNull { it.name == "keepsake.apk.sha256" }
                     ?: return@withContext UpdateCheckResult.Error("Release is missing keepsake.apk.sha256.")
-                UpdateCheckResult.UpdateAvailable(
-                    ReleaseInfo(
-                        tagName = release.tagName,
-                        versionName = UpdateUtils.normalizeVersionLabel(release.tagName),
-                        notes = release.body.trim().ifEmpty { "Bug fixes and improvements." },
-                        apkUrl = apkAsset.downloadUrl,
-                        sha256Url = shaAsset.downloadUrl,
-                    ),
+
+                val info = ReleaseInfo(
+                    tagName = release.tagName,
+                    versionName = UpdateUtils.normalizeVersionLabel(release.tagName),
+                    notes = release.body.trim().ifEmpty { "Bug fixes and improvements." },
+                    apkUrl = apkAsset.downloadUrl,
+                    sha256Url = shaAsset.downloadUrl,
                 )
+
+                // Clean older APKs, keeping only the latest target version if already downloaded.
+                UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = info.versionName)
+                val cached = findVerifiedCachedApk(info)
+                UpdateCheckResult.UpdateAvailable(release = info, cachedApk = cached)
             } finally {
                 conn.disconnect()
             }
@@ -144,19 +208,32 @@ class UpdateChecker(
         }
     }
 
-    /** Downloads the APK, verifies its SHA-256 digest, and returns the local APK file. */
+    /**
+     * Reuses an already-downloaded, SHA-256-verified APK when present; otherwise removes older
+     * APKs, downloads the new one with progress, verifies SHA-256, and returns it.
+     */
     suspend fun downloadAndVerify(
         release: ReleaseInfo,
         onProgress: (Float) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val apkFile = File(updatesDir, "keepsake-${release.versionName}.apk")
+            val dir = updatesDir()
+            UpdateUtils.cleanupOldApks(dir, currentVersion, keepVersion = release.versionName)
+            val apkFile = File(dir, UpdateUtils.apkFileNameFor(release.versionName))
 
             val expectedRaw = downloadText(release.sha256Url)
             val expectedHash = UpdateUtils.parseSha256(expectedRaw)
                 ?: error("Invalid checksum file")
 
+            if (apkFile.exists() && UpdateUtils.verifySha256(apkFile, expectedHash)) {
+                onProgress(1f)
+                return@runCatching apkFile
+            }
+            if (apkFile.exists()) {
+                apkFile.delete()
+            }
+
+            val partFile = File(dir, "${apkFile.name}.part")
             val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 30_000
@@ -167,7 +244,7 @@ class UpdateChecker(
                 val total = conn.contentLengthLong
                 var downloaded = 0L
                 conn.inputStream.buffered().use { input ->
-                    FileOutputStream(apkFile).use { output ->
+                    FileOutputStream(partFile).use { output ->
                         val buf = ByteArray(16 * 1024)
                         while (true) {
                             val read = input.read(buf)
@@ -180,14 +257,19 @@ class UpdateChecker(
                         }
                     }
                 }
+            } catch (e: Exception) {
+                partFile.delete()
+                throw e
             } finally {
                 conn.disconnect()
             }
 
-            if (!UpdateUtils.verifySha256(apkFile, expectedHash)) {
-                apkFile.delete()
+            if (!UpdateUtils.verifySha256(partFile, expectedHash)) {
+                partFile.delete()
                 error("Downloaded update failed SHA-256 verification")
             }
+            if (apkFile.exists()) apkFile.delete()
+            check(partFile.renameTo(apkFile)) { "Could not finalize update file" }
             onProgress(1f)
             apkFile
         }
