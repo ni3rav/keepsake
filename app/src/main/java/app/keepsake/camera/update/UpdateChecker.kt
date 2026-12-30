@@ -94,7 +94,7 @@ class UpdateChecker(
 
     /** Returns a newer [ReleaseInfo] if available, null if up-to-date or unreachable. */
     suspend fun checkLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        if (repo.isBlank() || repo == "owner/keepsake") return@withContext null
+        if (repo.isBlank()) return@withContext null
         runCatching {
             val url = URL("https://api.github.com/repos/$repo/releases/latest")
             val conn = (url.openConnection() as HttpURLConnection).apply {

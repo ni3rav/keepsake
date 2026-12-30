@@ -155,11 +155,7 @@ class MainActivity : ComponentActivity() {
                                     availableRelease = found
                                     updateStatusText = "Update ${found.versionName} is available."
                                 } else {
-                                    updateStatusText = if (AppConfig.GITHUB_REPO == "owner/keepsake") {
-                                        "Updater repo not configured yet."
-                                    } else {
-                                        "You're up to date (or offline)."
-                                    }
+                                    updateStatusText = "You're up to date (or offline)."
                                 }
                             }
                         },
