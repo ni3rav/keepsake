@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -62,10 +63,10 @@ import app.keepsake.camera.pipeline.DateStampConfig
 import app.keepsake.camera.pipeline.LookTweakState
 import app.keepsake.camera.pipeline.OffscreenPhotoRenderer
 import app.keepsake.camera.pipeline.resolveEffectiveParams
+import app.keepsake.camera.ui.MaterialCenteredSlider
 import app.keepsake.camera.ui.SnapseedBottomDock
 import app.keepsake.camera.ui.SnapseedGestureOverlay
 import app.keepsake.camera.ui.TuneParam
-import app.keepsake.camera.ui.VintageTickDial
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -229,16 +230,27 @@ fun PhotoEditorScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (!tuningActive) {
-                        Text(
-                            text = if (showOriginal) "ORIGINAL" else "HOLD FOR BEFORE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFF5EBDD),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 6.dp)
-                                .background(Color(0x991A1614), RoundedCornerShape(12.dp))
+                                .background(Color(0x991A1614), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Compare,
+                                contentDescription = null,
+                                tint = Color(0xFFF5EBDD),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (showOriginal) "Original" else "Hold to compare",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFF5EBDD),
+                            )
+                        }
                     }
                 }
 
@@ -320,7 +332,7 @@ fun PhotoEditorScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            VintageTickDial(
+                            MaterialCenteredSlider(
                                 param = TuneParam.STRENGTH,
                                 value = intensity,
                                 accentColor = accentColor,

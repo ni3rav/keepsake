@@ -10,9 +10,17 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+
+sealed interface UpdateCheckResult {
+    data class UpdateAvailable(val release: ReleaseInfo) : UpdateCheckResult
+    data object UpToDate : UpdateCheckResult
+    data object Offline : UpdateCheckResult
+    data class Error(val message: String) : UpdateCheckResult
+}
 
 data class ReleaseInfo(
     val tagName: String,
@@ -92,10 +100,10 @@ class UpdateChecker(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Returns a newer [ReleaseInfo] if available, null if up-to-date or unreachable. */
-    suspend fun checkLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        if (repo.isBlank()) return@withContext null
-        runCatching {
+    /** Checks the latest GitHub release and clearly separates up-to-date from offline/error. */
+    suspend fun checkLatestRelease(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        if (repo.isBlank()) return@withContext UpdateCheckResult.Error("Update repository is not set.")
+        try {
             val url = URL("https://api.github.com/repos/$repo/releases/latest")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
@@ -104,25 +112,36 @@ class UpdateChecker(
                 setRequestProperty("User-Agent", "Keepsake-Android")
             }
             try {
-                if (conn.responseCode !in 200..299) return@runCatching null
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    return@withContext UpdateCheckResult.Error("Couldn't check for updates (HTTP $code).")
+                }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val release = json.decodeFromString<GitHubRelease>(body)
-                if (!UpdateUtils.isNewerVersion(release.tagName, currentVersion)) return@runCatching null
+                if (!UpdateUtils.isNewerVersion(release.tagName, currentVersion)) {
+                    return@withContext UpdateCheckResult.UpToDate
+                }
                 val apkAsset = release.assets.firstOrNull { it.name == "keepsake.apk" }
-                    ?: return@runCatching null
+                    ?: return@withContext UpdateCheckResult.Error("Release is missing keepsake.apk.")
                 val shaAsset = release.assets.firstOrNull { it.name == "keepsake.apk.sha256" }
-                    ?: return@runCatching null
-                ReleaseInfo(
-                    tagName = release.tagName,
-                    versionName = UpdateUtils.normalizeVersionLabel(release.tagName),
-                    notes = release.body.trim().ifEmpty { "Bug fixes and improvements." },
-                    apkUrl = apkAsset.downloadUrl,
-                    sha256Url = shaAsset.downloadUrl,
+                    ?: return@withContext UpdateCheckResult.Error("Release is missing keepsake.apk.sha256.")
+                UpdateCheckResult.UpdateAvailable(
+                    ReleaseInfo(
+                        tagName = release.tagName,
+                        versionName = UpdateUtils.normalizeVersionLabel(release.tagName),
+                        notes = release.body.trim().ifEmpty { "Bug fixes and improvements." },
+                        apkUrl = apkAsset.downloadUrl,
+                        sha256Url = shaAsset.downloadUrl,
+                    ),
                 )
             } finally {
                 conn.disconnect()
             }
-        }.getOrNull()
+        } catch (_: IOException) {
+            UpdateCheckResult.Offline
+        } catch (e: Exception) {
+            UpdateCheckResult.Error(e.message ?: "Couldn't check for updates.")
+        }
     }
 
     /** Downloads the APK, verifies its SHA-256 digest, and returns the local APK file. */

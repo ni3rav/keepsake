@@ -38,6 +38,7 @@ import app.keepsake.camera.ui.GalleryScreen
 import app.keepsake.camera.ui.SettingsScreen
 import app.keepsake.camera.ui.ShelfScreen
 import app.keepsake.camera.update.ReleaseInfo
+import app.keepsake.camera.update.UpdateCheckResult
 import app.keepsake.camera.update.UpdateChecker
 import kotlinx.coroutines.launch
 
@@ -91,9 +92,9 @@ class MainActivity : ComponentActivity() {
                     val now = System.currentTimeMillis()
                     if (now - state.settings.lastUpdateCheckMs >= AppConfig.UPDATE_CHECK_INTERVAL_MS) {
                         cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
-                        val found = updater.checkLatestRelease()
-                        if (found != null) {
-                            availableRelease = found
+                        val result = updater.checkLatestRelease()
+                        if (result is UpdateCheckResult.UpdateAvailable) {
+                            availableRelease = result.release
                         }
                     }
                 }
@@ -149,13 +150,22 @@ class MainActivity : ComponentActivity() {
                                 updateStatusText = null
                                 val now = System.currentTimeMillis()
                                 cameraViewModel.store.updateSettings { it.copy(lastUpdateCheckMs = now) }
-                                val found = updater.checkLatestRelease()
+                                val result = updater.checkLatestRelease()
                                 isCheckingUpdates = false
-                                if (found != null) {
-                                    availableRelease = found
-                                    updateStatusText = "Update ${found.versionName} is available."
-                                } else {
-                                    updateStatusText = "You're up to date (or offline)."
+                                when (result) {
+                                    is UpdateCheckResult.UpdateAvailable -> {
+                                        availableRelease = result.release
+                                        updateStatusText = "Update v${result.release.versionName} is available."
+                                    }
+                                    UpdateCheckResult.UpToDate -> {
+                                        updateStatusText = "App is up to date."
+                                    }
+                                    UpdateCheckResult.Offline -> {
+                                        updateStatusText = "You're offline. Check your connection and try again."
+                                    }
+                                    is UpdateCheckResult.Error -> {
+                                        updateStatusText = result.message
+                                    }
                                 }
                             }
                         },

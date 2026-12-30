@@ -69,12 +69,12 @@ import app.keepsake.camera.pipeline.DateStampPosition
 import app.keepsake.camera.pipeline.DateStampStyle
 import app.keepsake.camera.pipeline.FrameStyle
 import app.keepsake.camera.pipeline.PhotoOverlayRenderer
+import app.keepsake.camera.ui.MaterialCenteredSlider
 import app.keepsake.camera.ui.MiniCameraChip
 import app.keepsake.camera.ui.SnapseedBottomDock
 import app.keepsake.camera.ui.SnapseedGestureOverlay
 import app.keepsake.camera.ui.TuneParam
 import app.keepsake.camera.ui.UriThumbnail
-import app.keepsake.camera.ui.VintageTickDial
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -487,7 +487,7 @@ private fun CameraBodyContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        VintageTickDial(
+                        MaterialCenteredSlider(
                             param = TuneParam.STRENGTH,
                             value = state.intensity,
                             accentColor = accentColor,

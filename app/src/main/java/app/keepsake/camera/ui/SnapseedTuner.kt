@@ -9,7 +9,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,24 +25,43 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Brightness7
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.CropDin
+import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Exposure
 import androidx.compose.material.icons.rounded.FilterFrames
+import androidx.compose.material.icons.rounded.Flare
+import androidx.compose.material.icons.rounded.Gradient
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.ScatterPlot
+import androidx.compose.material.icons.rounded.SouthEast
+import androidx.compose.material.icons.rounded.SouthWest
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.Texture
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Vignette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,9 +69,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -61,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.keepsake.camera.pipeline.DateStampColor
@@ -73,26 +94,27 @@ import kotlin.math.roundToInt
 
 enum class TuneParam(
     val label: String,
+    val icon: ImageVector,
     val min: Float,
     val max: Float,
     val signed: Boolean,
     val defaultValue: Float,
 ) {
-    STRENGTH("Strength", 0f, 1f, false, 1f),
-    EXPOSURE("Exposure", -0.8f, 0.8f, true, 0f),
-    CONTRAST("Contrast", -0.6f, 0.6f, true, 0f),
-    SATURATION("Saturation", -1f, 0.8f, true, 0f),
-    TEMPERATURE("Warmth", -0.8f, 0.8f, true, 0f),
-    FADE("Fade", 0f, 0.6f, false, 0f),
-    GRAIN("Grain", 0f, 1.5f, false, 1f),
-    VIGNETTE("Vignette", 0f, 1.5f, false, 1f),
-    BLOOM("Bloom", 0f, 1.5f, false, 1f),
-    SOFT_BLUR("Soft blur", 0f, 1.5f, false, 1f),
-    CHROMATIC("Color shift", 0f, 1.5f, false, 1f),
-    LIGHT_LEAK("Light leaks", 0f, 1.5f, false, 1f),
-    DUST("Dust", 0f, 1.5f, false, 1f),
-    SCRATCHES("Scratches", 0f, 1.5f, false, 1f),
-    SCANLINES("Scanlines", 0f, 1.5f, false, 1f),
+    STRENGTH("Strength", Icons.Rounded.AutoFixHigh, 0f, 1f, false, 1f),
+    EXPOSURE("Exposure", Icons.Rounded.Exposure, -0.8f, 0.8f, true, 0f),
+    CONTRAST("Contrast", Icons.Rounded.Contrast, -0.6f, 0.6f, true, 0f),
+    SATURATION("Color", Icons.Rounded.Palette, -1f, 0.8f, true, 0f),
+    TEMPERATURE("Warmth", Icons.Rounded.Thermostat, -0.8f, 0.8f, true, 0f),
+    FADE("Fade", Icons.Rounded.Opacity, 0f, 0.6f, false, 0f),
+    GRAIN("Grain", Icons.Rounded.Grain, 0f, 1.5f, false, 1f),
+    VIGNETTE("Vignette", Icons.Rounded.Vignette, 0f, 1.5f, false, 1f),
+    BLOOM("Bloom", Icons.Rounded.Flare, 0f, 1.5f, false, 1f),
+    SOFT_BLUR("Soft", Icons.Rounded.BlurOn, 0f, 1.5f, false, 1f),
+    CHROMATIC("Shift", Icons.Rounded.Gradient, 0f, 1.5f, false, 1f),
+    LIGHT_LEAK("Leaks", Icons.Rounded.Brightness7, 0f, 1.5f, false, 1f),
+    DUST("Dust", Icons.Rounded.ScatterPlot, 0f, 1.5f, false, 1f),
+    SCRATCHES("Wear", Icons.Rounded.Texture, 0f, 1.5f, false, 1f),
+    SCANLINES("VHS", Icons.Rounded.Tv, 0f, 1.5f, false, 1f),
     ;
 
     val span: Float get() = max - min
@@ -156,8 +178,8 @@ enum class TuneDockTab {
 
 /**
  * Wraps the photo/viewfinder to enable Snapseed-style gestures:
- * - Drag UP/DOWN anywhere to pick a parameter (floating list appears only while dragging).
- * - Drag LEFT/RIGHT anywhere to dial the selected parameter smoothly with subtle haptics.
+ * - Drag UP/DOWN anywhere to pick a tool (icon + label floating menu appears only while dragging).
+ * - Drag LEFT/RIGHT anywhere to adjust the selected tool smoothly with subtle haptics.
  * - Press & hold without dragging for before/after preview (when [onHoldBeforeAfter] is set).
  */
 @Composable
@@ -174,7 +196,7 @@ fun SnapseedGestureOverlay(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val rowStepPx = with(density) { 40.dp.toPx() }
+    val rowStepPx = with(density) { 42.dp.toPx() }
     val touchSlop = with(density) { 10.dp.toPx() }
 
     val latestTuningActive by rememberUpdatedState(tuningActive)
@@ -201,7 +223,6 @@ fun SnapseedGestureOverlay(
                 var crossedZero = false
                 var holdingOriginal = false
 
-                // If not in tuning mode, support clean hold-for-original if provided.
                 val params = TuneParam.entries
                 var pointerUp = false
                 while (!pointerUp) {
@@ -298,7 +319,7 @@ fun SnapseedGestureOverlay(
             }
         },
     ) {
-        // Ultra-slim Snapseed top readout & thin ruler while tuning (never covers the center).
+        // Ultra-slim M3 top pill readout while tuning (shows icon, label, value & bidirectional bar).
         AnimatedVisibility(
             visible = tuningActive,
             enter = fadeIn(),
@@ -312,7 +333,7 @@ fun SnapseedGestureOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xAA16120F), RoundedCornerShape(14.dp))
+                    .background(Color(0xB8181310), RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -321,13 +342,23 @@ fun SnapseedGestureOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = activeParam.label.uppercase(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
-                        color = Color(0xFFF5EBDD),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = activeParam.icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = activeParam.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFF5EBDD),
+                        )
+                    }
                     Text(
                         text = activeParam.formatValue(valNow),
                         fontFamily = FontFamily.Monospace,
@@ -336,7 +367,7 @@ fun SnapseedGestureOverlay(
                         color = accentColor,
                     )
                 }
-                ThinProgressRuler(
+                M3ProgressTrack(
                     param = activeParam,
                     value = valNow,
                     accentColor = accentColor,
@@ -345,7 +376,7 @@ fun SnapseedGestureOverlay(
             }
         }
 
-        // Floating Snapseed vertical parameter picker — ONLY visible while dragging vertically.
+        // Snapseed floating vertical picker with crisp icons — shown ONLY while dragging vertically.
         AnimatedVisibility(
             visible = showParamMenu,
             enter = fadeIn(),
@@ -357,9 +388,9 @@ fun SnapseedGestureOverlay(
             val end = (start + 5).coerceAtMost(TuneParam.entries.size)
             Column(
                 modifier = Modifier
-                    .width(210.dp)
-                    .background(Color(0xCC16120F), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x44F5EBDD), RoundedCornerShape(16.dp))
+                    .width(220.dp)
+                    .background(Color(0xD8181310), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x33F5EBDD), RoundedCornerShape(18.dp))
                     .padding(vertical = 8.dp),
             ) {
                 TuneParam.entries.subList(start, end).forEach { param ->
@@ -367,17 +398,28 @@ fun SnapseedGestureOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent)
+                            .background(if (selected) accentColor.copy(alpha = 0.25f) else Color.Transparent)
                             .padding(horizontal = 16.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = param.label,
-                            color = if (selected) Color(0xFFFFF8EC) else Color(0xB8E5D8C6),
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = if (selected) 15.sp else 13.sp,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = param.icon,
+                                contentDescription = null,
+                                tint = if (selected) accentColor else Color(0x99E5D8C6),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = param.label,
+                                color = if (selected) Color(0xFFFFF8EC) else Color(0xB8E5D8C6),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = if (selected) 15.sp else 13.sp,
+                            )
+                        }
                         Text(
                             text = param.formatValue(param.read(intensity, tweaks)),
                             fontFamily = FontFamily.Monospace,
@@ -389,17 +431,17 @@ fun SnapseedGestureOverlay(
             }
         }
 
-        // Subtle gesture hint pill at the bottom edge of the preview while idle in Tune mode.
+        // Subtle gesture hint pill at the bottom edge while idle in Tune mode.
         AnimatedVisibility(
             visible = tuningActive && !showParamMenu && !isAdjustingHorizontally,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp),
+                .padding(bottom = 10.dp),
         ) {
             Text(
-                text = "Swipe \u2195 tool  \u00B7  \u2194 adjust",
+                text = "\u2195 tool   \u00B7   \u2194 adjust",
                 fontSize = 10.sp,
                 color = Color(0xDDF5EBDD),
                 modifier = Modifier
@@ -411,59 +453,59 @@ fun SnapseedGestureOverlay(
 }
 
 @Composable
-private fun ThinProgressRuler(
+private fun M3ProgressTrack(
     param: TuneParam,
     value: Float,
     accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
-        val y = size.height / 2f
+        val cy = size.height / 2f
+        val trackH = size.height * 0.52f
         val norm = param.normalized(value)
         val zeroNorm = param.normalized(0f)
 
-        // Track background
-        drawLine(
-            color = Color(0x55F5EBDD),
-            start = Offset(0f, y),
-            end = Offset(size.width, y),
-            strokeWidth = 3f,
-            cap = StrokeCap.Round,
+        drawRoundRect(
+            color = Color(0x44F5EBDD),
+            topLeft = Offset(0f, cy - trackH / 2f),
+            size = Size(size.width, trackH),
+            cornerRadius = CornerRadius(trackH / 2f),
         )
-        // Active fill (from zero for signed params, from left edge otherwise)
         val startX = if (param.signed) size.width * zeroNorm else 0f
         val endX = size.width * norm
-        drawLine(
-            color = accentColor,
-            start = Offset(startX, y),
-            end = Offset(endX, y),
-            strokeWidth = 4.5f,
-            cap = StrokeCap.Round,
-        )
-        // Subtle zero tick for signed params
-        if (param.signed) {
-            val zx = size.width * zeroNorm
-            drawLine(
-                color = Color.White.copy(alpha = 0.85f),
-                start = Offset(zx, 0f),
-                end = Offset(zx, size.height),
-                strokeWidth = 2.5f,
+        val left = minOf(startX, endX)
+        val width = abs(endX - startX)
+        if (width > 1f) {
+            drawRoundRect(
+                color = accentColor,
+                topLeft = Offset(left, cy - trackH / 2f),
+                size = Size(width, trackH),
+                cornerRadius = CornerRadius(trackH / 2f),
             )
         }
-        // Thumb marker
+        if (param.signed) {
+            val zx = size.width * zeroNorm
+            drawCircle(
+                color = Color(0xFFFFF8EC).copy(alpha = 0.8f),
+                radius = trackH * 0.55f,
+                center = Offset(zx, cy),
+            )
+        }
         drawCircle(
             color = Color(0xFFFFF8EC),
-            radius = size.height * 0.55f,
-            center = Offset(endX, y),
+            radius = size.height * 0.5f,
+            center = Offset(endX, cy),
         )
     }
 }
 
 /**
- * Physical camera-style horizontal tick-mark dial ruler that scrolls under a fixed center needle.
+ * Clean Material 3 slider supporting direct tap-to-jump and drag scrubbing.
+ * For signed parameters (Exposure, Contrast, Color, Warmth), zero sits in the center and the
+ * active track fills symmetrically left (negative) or right (positive) from center.
  */
 @Composable
-fun VintageTickDial(
+fun MaterialCenteredSlider(
     param: TuneParam,
     value: Float,
     accentColor: Color,
@@ -471,92 +513,150 @@ fun VintageTickDial(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val latestValue by rememberUpdatedState(value)
+    val density = LocalDensity.current
+    val horizontalPadPx = with(density) { 14.dp.toPx() }
     val latestParam by rememberUpdatedState(param)
     val latestOnChange by rememberUpdatedState(onValueChange)
-    var dragAccum by remember { mutableFloatStateOf(0f) }
-    var lastTick by remember { mutableStateOf(0) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    fun valueForX(x: Float, widthPx: Float, snapZero: Boolean): Float {
+        val usable = (widthPx - horizontalPadPx * 2f).coerceAtLeast(1f)
+        val frac = ((x - horizontalPadPx) / usable).coerceIn(0f, 1f)
+        val raw = latestParam.min + frac * latestParam.span
+        return if (snapZero && latestParam.signed && abs(raw) < latestParam.span * 0.025f) {
+            0f
+        } else {
+            raw
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
             .pointerInput(param) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragAccum = 0f
-                        lastTick = (latestValue * 20f).roundToInt()
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isDragging = true
+                    var lastZero = abs(value) < 0.01f
+                    var lastTick = (value * 10f).roundToInt()
+
+                    val initial = valueForX(down.position.x, size.width.toFloat(), snapZero = true)
+                    if (latestParam.signed && initial == 0f && !lastZero) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        lastZero = true
+                    }
+                    latestOnChange(initial)
+                    down.consume()
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
                         change.consume()
-                        dragAccum += dragAmount
-                        val pixelsPerUnit = size.width * 0.85f
-                        val next = (latestValue + (dragAmount / pixelsPerUnit) * latestParam.span)
-                            .coerceIn(latestParam.min, latestParam.max)
-                        val tick = (next * 20f).roundToInt()
-                        if (tick != lastTick) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastTick = tick
+                        val next = valueForX(change.position.x, size.width.toFloat(), snapZero = true)
+                        if (latestParam.signed && next == 0f && !lastZero) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            lastZero = true
+                        } else {
+                            if (abs(next) > latestParam.span * 0.04f) lastZero = false
+                            val tick = (next * 10f).roundToInt()
+                            if (tick != lastTick) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastTick = tick
+                            }
                         }
                         latestOnChange(next)
-                    },
-                )
+                    }
+                    isDragging = false
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val centerX = size.width / 2f
-            val pixelsPerRange = size.width * 0.95f
-            val totalTicks = 40
+            val usable = (size.width - horizontalPadPx * 2f).coerceAtLeast(1f)
+            val cy = size.height / 2f
+            val trackH = 10.dp.toPx()
             val norm = param.normalized(value)
+            val zeroNorm = param.normalized(0f)
 
-            for (i in 0..totalTicks) {
-                val t = i.toFloat() / totalTicks
-                val x = centerX + (t - norm) * pixelsPerRange
-                if (x < -4f || x > size.width + 4f) continue
-                val distFromCenter = (abs(x - centerX) / (size.width / 2f)).coerceIn(0f, 1f)
-                val alpha = (1f - distFromCenter * 0.78f).coerceIn(0.12f, 0.95f)
-                val isMajor = i % 5 == 0
-                val isZeroTick = param.signed && abs(param.min + t * param.span) < (param.span / totalTicks) * 0.6f
-                val tickHeight = when {
-                    isZeroTick -> size.height * 0.66f
-                    isMajor -> size.height * 0.48f
-                    else -> size.height * 0.28f
-                }
-                val tickColor = when {
-                    isZeroTick -> Color(0xFFFFF4E2).copy(alpha = alpha)
-                    isMajor -> Color(0xFFE6D7C2).copy(alpha = alpha)
-                    else -> Color(0xFF9F8F7D).copy(alpha = alpha)
-                }
-                drawLine(
-                    color = tickColor,
-                    start = Offset(x, (size.height - tickHeight) / 2f),
-                    end = Offset(x, (size.height + tickHeight) / 2f),
-                    strokeWidth = if (isMajor || isZeroTick) 3f else 2f,
-                    cap = StrokeCap.Round,
+            val trackStartX = horizontalPadPx
+            val trackEndX = size.width - horizontalPadPx
+            val thumbX = trackStartX + usable * norm
+            val zeroX = trackStartX + usable * zeroNorm
+
+            // Inactive M3 capsule track
+            drawRoundRect(
+                color = Color(0x38F5EBDD),
+                topLeft = Offset(trackStartX, cy - trackH / 2f),
+                size = Size(trackEndX - trackStartX, trackH),
+                cornerRadius = CornerRadius(trackH / 2f),
+            )
+
+            // Active M3 track (grows outward from zero center for signed params!)
+            val fillStart = if (param.signed) minOf(zeroX, thumbX) else trackStartX
+            val fillWidth = if (param.signed) abs(thumbX - zeroX) else (thumbX - trackStartX)
+            if (fillWidth > 1f) {
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(fillStart, cy - trackH / 2f),
+                    size = Size(fillWidth, trackH),
+                    cornerRadius = CornerRadius(trackH / 2f),
                 )
             }
 
-            // Fixed center brass needle
-            drawLine(
-                color = accentColor,
-                start = Offset(centerX, 2f),
-                end = Offset(centerX, size.height - 2f),
-                strokeWidth = 4.5f,
-                cap = StrokeCap.Round,
+            // Center zero marker dot for signed params
+            if (param.signed) {
+                drawCircle(
+                    color = Color(0xFFF5EBDD).copy(alpha = 0.85f),
+                    radius = 2.6.dp.toPx(),
+                    center = Offset(zeroX, cy),
+                )
+            }
+
+            // M3 stop dots at track edges
+            drawCircle(
+                color = Color(0xFFF5EBDD).copy(alpha = 0.45f),
+                radius = 2.dp.toPx(),
+                center = Offset(trackStartX + 4.dp.toPx(), cy),
             )
             drawCircle(
+                color = Color(0xFFF5EBDD).copy(alpha = 0.45f),
+                radius = 2.dp.toPx(),
+                center = Offset(trackEndX - 4.dp.toPx(), cy),
+            )
+
+            // M3 expressive vertical pill thumb with soft drag halo
+            val thumbW = if (isDragging) 6.dp.toPx() else 5.dp.toPx()
+            val thumbH = if (isDragging) 28.dp.toPx() else 24.dp.toPx()
+            if (isDragging) {
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.24f),
+                    radius = 20.dp.toPx(),
+                    center = Offset(thumbX, cy),
+                )
+            }
+            // Subtle dark halo separating thumb from track (M3 style gap)
+            drawRoundRect(
+                color = Color(0xFF1F1915),
+                topLeft = Offset(thumbX - (thumbW + 5.dp.toPx()) / 2f, cy - (thumbH + 2.dp.toPx()) / 2f),
+                size = Size(thumbW + 5.dp.toPx(), thumbH + 2.dp.toPx()),
+                cornerRadius = CornerRadius((thumbW + 5.dp.toPx()) / 2f),
+            )
+            drawRoundRect(
                 color = accentColor,
-                radius = 4.5f,
-                center = Offset(centerX, 4f),
+                topLeft = Offset(thumbX - thumbW / 2f, cy - thumbH / 2f),
+                size = Size(thumbW, thumbH),
+                cornerRadius = CornerRadius(thumbW / 2f),
+                style = androidx.compose.ui.graphics.drawscope.Fill,
             )
         }
     }
 }
 
 /**
- * Compact inline bottom dock replacing the old full-height ModalBottomSheet.
- * Keeps the entire photo / viewfinder unobstructed above it.
+ * Compact Snapseed-style bottom dock with icon tool strip, bidirectional M3 slider,
+ * icon-driven Frame & Date strips, and action bar.
  */
 @Composable
 fun SnapseedBottomDock(
@@ -583,72 +683,73 @@ fun SnapseedBottomDock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF211A15), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .background(Color(0xFF211A15), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when (activeTab) {
             TuneDockTab.DIAL -> {
-                // Parameter chip strip with subtle modified dot indicator.
+                // Active tool label + signed readout directly above its M3 slider.
+                val curVal = activeParam.read(intensity, tweaks)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = activeParam.icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = activeParam.label,
+                            color = Color(0xFFF5EBDD),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        text = activeParam.formatValue(curVal),
+                        fontFamily = FontFamily.Monospace,
+                        color = accentColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                // Material 3 bidirectional slider.
+                MaterialCenteredSlider(
+                    param = activeParam,
+                    value = curVal,
+                    accentColor = accentColor,
+                    onValueChange = { onValueChange(activeParam, it) },
+                )
+
+                // Snapseed-style icon + short label tool strip.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TuneParam.entries.forEach { param ->
                         val selected = param == activeParam
                         val modified = param.isModified(intensity, tweaks)
-                        val curVal = param.read(intensity, tweaks)
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (selected) accentColor.copy(alpha = 0.25f) else Color(0x22FFFFFF),
-                                )
-                                .border(
-                                    width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) accentColor else Color.Transparent,
-                                    shape = RoundedCornerShape(14.dp),
-                                )
-                                .clickable { onSelectParam(param) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (modified) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(5.dp)
-                                        .background(accentColor, CircleShape),
-                                )
-                            }
-                            Text(
-                                text = param.label,
-                                color = if (selected) Color(0xFFFFF8EC) else Color(0xFFD6C7B2),
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                            if (selected || modified) {
-                                Text(
-                                    text = param.formatValue(curVal),
-                                    fontFamily = FontFamily.Monospace,
-                                    color = accentColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
+                        IconToolButton(
+                            icon = param.icon,
+                            label = param.label,
+                            selected = selected,
+                            modified = modified,
+                            accentColor = accentColor,
+                            onClick = { onSelectParam(param) },
+                        )
                     }
                 }
-
-                // Physical horizontal tick dial ruler.
-                VintageTickDial(
-                    param = activeParam,
-                    value = activeParam.read(intensity, tweaks),
-                    accentColor = accentColor,
-                    onValueChange = { onValueChange(activeParam, it) },
-                )
             }
 
             TuneDockTab.FRAME -> {
@@ -657,11 +758,22 @@ fun SnapseedBottomDock(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FrameStyle.entries.forEach { style ->
-                        FilterChip(
+                        val icon = when (style) {
+                            FrameStyle.NONE -> Icons.Rounded.Close
+                            FrameStyle.INSTANT_WHITE -> Icons.Rounded.CropPortrait
+                            FrameStyle.FILM_BORDER -> Icons.Rounded.FilterFrames
+                            FrameStyle.DARK_MATTE -> Icons.Rounded.CropDin
+                        }
+                        IconToolButton(
+                            icon = icon,
+                            label = style.label,
                             selected = tweaks.frameEnabled && selectedFrame == style,
+                            modified = false,
+                            accentColor = accentColor,
                             onClick = {
                                 onTweaksChange(
                                     tweaks.copy(
@@ -670,7 +782,6 @@ fun SnapseedBottomDock(
                                     ),
                                 )
                             },
-                            label = { Text(style.label) },
                         )
                     }
                 }
@@ -681,34 +792,76 @@ fun SnapseedBottomDock(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
+                    IconToolButton(
+                        icon = Icons.Rounded.DateRange,
+                        label = if (dateStamp.enabled) "On" else "Off",
                         selected = dateStamp.enabled,
+                        modified = false,
+                        accentColor = accentColor,
                         onClick = { onDateStampChange(dateStamp.copy(enabled = !dateStamp.enabled)) },
-                        label = { Text(if (dateStamp.enabled) "Stamp ON" else "Stamp OFF") },
                     )
                     if (dateStamp.enabled) {
-                        FilterChip(
+                        IconToolButton(
+                            icon = Icons.Rounded.Edit,
+                            label = "Text",
                             selected = !dateStamp.customDateText.isNullOrBlank(),
+                            modified = false,
+                            accentColor = accentColor,
                             onClick = { showDateTextDialog = true },
-                            label = {
-                                Text(dateStamp.customDateText?.takeIf { it.isNotBlank() } ?: "Custom text")
-                            },
                         )
+                        // Visual color swatch dots instead of text chips.
                         DateStampColor.entries.forEach { c ->
-                            FilterChip(
-                                selected = dateStamp.color == c,
-                                onClick = { onDateStampChange(dateStamp.copy(color = c)) },
-                                label = { Text(c.label) },
-                            )
+                            val selected = dateStamp.color == c
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .width(50.dp)
+                                    .clickable { onDateStampChange(dateStamp.copy(color = c)) },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) accentColor else Color(0x44F5EBDD),
+                                            shape = CircleShape,
+                                        )
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(c.argb)),
+                                )
+                                Text(
+                                    text = c.label,
+                                    fontSize = 10.sp,
+                                    color = if (selected) Color(0xFFFFF8EC) else Color(0xFFCBBBA5),
+                                    maxLines = 1,
+                                )
+                            }
                         }
+                        // Position arrows.
                         DateStampPosition.entries.forEach { p ->
-                            FilterChip(
+                            val icon = when (p) {
+                                DateStampPosition.BOTTOM_RIGHT -> Icons.Rounded.SouthEast
+                                DateStampPosition.BOTTOM_LEFT -> Icons.Rounded.SouthWest
+                                DateStampPosition.TOP_RIGHT -> Icons.Rounded.NorthEast
+                            }
+                            val short = when (p) {
+                                DateStampPosition.BOTTOM_RIGHT -> "Right"
+                                DateStampPosition.BOTTOM_LEFT -> "Left"
+                                DateStampPosition.TOP_RIGHT -> "Top"
+                            }
+                            IconToolButton(
+                                icon = icon,
+                                label = short,
                                 selected = dateStamp.position == p,
+                                modified = false,
+                                accentColor = accentColor,
                                 onClick = { onDateStampChange(dateStamp.copy(position = p)) },
-                                label = { Text(p.label) },
                             )
                         }
                     }
@@ -718,26 +871,26 @@ fun SnapseedBottomDock(
 
         // Compact bottom icon toolbar.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                DockIconButton(
+                DockTabIcon(
                     icon = Icons.Rounded.Tune,
-                    contentDescription = "Dial",
+                    contentDescription = "Tune",
                     selected = activeTab == TuneDockTab.DIAL,
                     accentColor = accentColor,
                     onClick = { activeTab = TuneDockTab.DIAL },
                 )
-                DockIconButton(
+                DockTabIcon(
                     icon = Icons.Rounded.FilterFrames,
                     contentDescription = "Frame",
                     selected = activeTab == TuneDockTab.FRAME,
                     accentColor = accentColor,
                     onClick = { activeTab = TuneDockTab.FRAME },
                 )
-                DockIconButton(
+                DockTabIcon(
                     icon = Icons.Rounded.DateRange,
                     contentDescription = "Date stamp",
                     selected = activeTab == TuneDockTab.DATE,
@@ -745,18 +898,21 @@ fun SnapseedBottomDock(
                     onClick = { activeTab = TuneDockTab.DATE },
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton(onClick = onReset) {
                     Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset", tint = Color(0xFFD6C7B2))
                 }
                 IconButton(onClick = { showSaveDialog = true }) {
                     Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save preset", tint = Color(0xFFD6C7B2))
                 }
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
                 IconButton(
                     onClick = onDone,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .background(accentColor, CircleShape),
                 ) {
                     Icon(Icons.Rounded.Check, contentDescription = "Done", tint = Color(0xFF1A1512))
@@ -810,8 +966,67 @@ fun SnapseedBottomDock(
 }
 
 @Composable
-private fun DockIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun IconToolButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    modified: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .width(56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 3.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) accentColor.copy(alpha = 0.24f) else Color(0x1FFFFFFF))
+                    .border(
+                        width = if (selected) 1.5.dp else 0.dp,
+                        color = if (selected) accentColor else Color.Transparent,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (selected) accentColor else Color(0xFFE6D9C7),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (modified) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .background(accentColor, CircleShape)
+                        .border(1.dp, Color(0xFF211A15), CircleShape),
+                )
+            }
+        }
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color(0xFFFFF8EC) else Color(0xFFCBBBA5),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DockTabIcon(
+    icon: ImageVector,
     contentDescription: String,
     selected: Boolean,
     accentColor: Color,
@@ -820,7 +1035,7 @@ private fun DockIconButton(
     IconButton(
         onClick = onClick,
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .background(if (selected) accentColor.copy(alpha = 0.22f) else Color.Transparent),
     ) {

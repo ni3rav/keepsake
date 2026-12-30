@@ -8,7 +8,7 @@ object AppConfig {
      */
     const val GITHUB_REPO = "ni3rav/keepsake"
 
-    const val VERSION_NAME = "0.1.1"
-    const val VERSION_CODE = 2
+    const val VERSION_NAME = "0.1.2"
+    const val VERSION_CODE = 3
     const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 }
