@@ -2,6 +2,7 @@ package app.keepsake.camera.camera
 
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -15,7 +16,10 @@ import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -31,8 +35,11 @@ import java.util.concurrent.atomic.AtomicReference
 @Composable
 fun CameraPreview(
     lensFacing: Int,
+    flashMode: Int,
+    zoomRatio: Float,
     shaderParams: EffectiveShaderParams,
     onImageCaptureReady: (ImageCapture?) -> Unit,
+    onZoomBoundsReady: (Float, Float) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -40,6 +47,8 @@ fun CameraPreview(
     val lifecycleOwner = LocalLifecycleOwner.current
     val paramsRef = remember { AtomicReference(shaderParams) }
     val glEffect = remember { KeepsakeGlEffect(paramsRef) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -49,6 +58,14 @@ fun CameraPreview(
 
     LaunchedEffect(shaderParams) {
         paramsRef.set(shaderParams)
+    }
+
+    LaunchedEffect(flashMode, boundImageCapture) {
+        boundImageCapture?.flashMode = flashMode
+    }
+
+    LaunchedEffect(zoomRatio, boundCamera) {
+        boundCamera?.cameraControl?.setZoomRatio(zoomRatio)
     }
 
     DisposableEffect(lifecycleOwner, lensFacing) {
@@ -82,6 +99,7 @@ fun CameraPreview(
                     val displayRotation = previewView.display?.rotation ?: Surface.ROTATION_0
                     val imageCapture = ImageCapture.Builder()
                         .setTargetRotation(displayRotation)
+                        .setFlashMode(flashMode)
                         .build()
                     val selector = CameraSelector.Builder()
                         .requireLensFacing(lensFacing)
@@ -92,10 +110,18 @@ fun CameraPreview(
                         .addEffect(media3Effect)
                         .build()
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(lifecycleOwner, selector, useCaseGroup)
+                    val camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, useCaseGroup)
+                    boundCamera = camera
+                    boundImageCapture = imageCapture
+                    val zoomState = camera.cameraInfo.zoomState.value
+                    if (zoomState != null) {
+                        onZoomBoundsReady(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+                    }
                     onImageCaptureReady(imageCapture)
                 } catch (e: Exception) {
                     media3Effect.close()
+                    boundCamera = null
+                    boundImageCapture = null
                     onImageCaptureReady(null)
                     onError("Camera unavailable")
                 }
@@ -105,6 +131,8 @@ fun CameraPreview(
 
         onDispose {
             disposed = true
+            boundCamera = null
+            boundImageCapture = null
             onImageCaptureReady(null)
             provider?.unbindAll()
             media3Effect.close()

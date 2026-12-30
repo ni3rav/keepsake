@@ -58,6 +58,7 @@ data class CameraUiState(
     val message: String? = null,
     val customPresets: List<CustomPreset> = emptyList(),
     val settings: AppSettings = AppSettings(),
+    val settingsLoaded: Boolean = false,
 ) {
     val effectiveParams: EffectiveShaderParams
         get() = resolveEffectiveParams(selectedLook.baseParams, intensity, tweaks)
@@ -91,7 +92,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         state.dateStamp
                     }
-                    state.copy(settings = settings, dateStamp = dateStamp)
+                    state.copy(settings = settings, dateStamp = dateStamp, settingsLoaded = true)
                 }
             }
         }

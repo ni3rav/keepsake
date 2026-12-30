@@ -2,11 +2,15 @@ package app.keepsake.camera.camera
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.MediaActionSound
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,16 +20,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.FlashAuto
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,36 +43,54 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import app.keepsake.camera.pipeline.BuiltInCameras
 import app.keepsake.camera.pipeline.CameraLook
+import app.keepsake.camera.pipeline.DateStampPosition
+import app.keepsake.camera.pipeline.DateStampStyle
+import app.keepsake.camera.pipeline.FrameStyle
+import app.keepsake.camera.pipeline.PhotoOverlayRenderer
 import app.keepsake.camera.ui.KeepsakeSlider
+import app.keepsake.camera.ui.MiniCameraChip
 import app.keepsake.camera.ui.TweakPanelContent
+import app.keepsake.camera.ui.UriThumbnail
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(
-    viewModel: CameraViewModel = viewModel(),
-    onImportPhoto: () -> Unit = {},
+    viewModel: CameraViewModel,
+    onBackToShelf: () -> Unit,
+    onOpenGallery: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showTweakSheet by remember { mutableStateOf(false) }
+
+    BackHandler(onBack = onBackToShelf)
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -90,6 +117,7 @@ fun CameraScreen(
     }
 
     Scaffold(
+        containerColor = Color(0xFF1A1512),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(
@@ -99,15 +127,21 @@ fun CameraScreen(
                 .safeDrawingPadding(),
         ) {
             if (hasCameraPermission) {
-                CameraContent(
+                CameraBodyContent(
                     state = state,
+                    onBackToShelf = onBackToShelf,
+                    onOpenGallery = onOpenGallery,
+                    onOpenTweak = { showTweakSheet = true },
                     onToggleLens = viewModel::toggleLens,
+                    onCycleFlash = viewModel::cycleFlash,
+                    onCycleTimer = viewModel::cycleTimer,
+                    onZoomBoundsReady = viewModel::setZoomBounds,
+                    onZoomChange = viewModel::setZoomRatio,
+                    onCountdownChange = viewModel::setCountdown,
                     onSelectLook = viewModel::selectLook,
                     onIntensityChange = viewModel::setIntensity,
-                    onOpenTweak = { showTweakSheet = true },
                     onPhotoCaptured = viewModel::onPhotoCaptured,
                     onCameraError = viewModel::onCameraError,
-                    onImportPhoto = onImportPhoto,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -115,6 +149,7 @@ fun CameraScreen(
                     onRequestPermission = {
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
+                    onBackToShelf = onBackToShelf,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -146,25 +181,65 @@ fun CameraScreen(
 }
 
 @Composable
-private fun CameraContent(
+private fun CameraBodyContent(
     state: CameraUiState,
+    onBackToShelf: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenTweak: () -> Unit,
     onToggleLens: () -> Unit,
+    onCycleFlash: () -> Unit,
+    onCycleTimer: () -> Unit,
+    onZoomBoundsReady: (Float, Float) -> Unit,
+    onZoomChange: (Float) -> Unit,
+    onCountdownChange: (Int) -> Unit,
     onSelectLook: (CameraLook) -> Unit,
     onIntensityChange: (Float) -> Unit,
-    onOpenTweak: () -> Unit,
     onPhotoCaptured: (ByteArray?) -> Unit,
     onCameraError: (String) -> Unit,
-    onImportPhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var pendingCaptureAfterStorageGrant by remember { mutableStateOf(false) }
+    val shutterSound = remember {
+        runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose { shutterSound?.release() }
+    }
 
-    fun captureNow() {
+    val accentColor = Color(state.selectedLook.accentHex)
+
+    fun fireCapture() {
         val capture = imageCapture ?: return
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (state.settings.shutterSound) {
+            try {
+                shutterSound?.play(MediaActionSound.SHUTTER_CLICK)
+            } catch (_: Exception) {
+                // Ignore if device audio subsystem rejects shutter sound.
+            }
+        }
         capture.captureJpeg(ContextCompat.getMainExecutor(context)) { result ->
             onPhotoCaptured(result.getOrNull())
+        }
+    }
+
+    fun captureWithTimer() {
+        val seconds = state.timerOption.seconds
+        if (seconds <= 0) {
+            fireCapture()
+        } else {
+            scope.launch {
+                for (rem in seconds downTo 1) {
+                    onCountdownChange(rem)
+                    delay(1000)
+                }
+                onCountdownChange(0)
+                fireCapture()
+            }
         }
     }
 
@@ -173,12 +248,12 @@ private fun CameraContent(
     ) { granted ->
         if (granted && pendingCaptureAfterStorageGrant) {
             pendingCaptureAfterStorageGrant = false
-            captureNow()
+            captureWithTimer()
         }
     }
 
     fun requestCapture() {
-        if (state.isSaving) return
+        if (state.isSaving || state.countdownSeconds > 0) return
         val needsLegacyStorage =
             Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
                 ContextCompat.checkSelfPermission(
@@ -189,27 +264,266 @@ private fun CameraContent(
             pendingCaptureAfterStorageGrant = true
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         } else {
-            captureNow()
+            captureWithTimer()
         }
     }
 
-    Box(modifier = modifier.background(Color(0xFF1A1614))) {
-        CameraPreview(
-            lensFacing = state.lensFacing,
-            shaderParams = state.effectiveParams,
-            onImageCaptureReady = { imageCapture = it },
-            onError = onCameraError,
-            modifier = Modifier.fillMaxSize(),
-        )
+    Column(
+        modifier = modifier.background(
+            Brush.verticalGradient(listOf(Color(0xFF28211C), Color(0xFF171310))),
+        ),
+    ) {
+        // Brushed metal top plate controls
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBackToShelf) {
+                Icon(Icons.Rounded.GridView, contentDescription = "Shelf", tint = Color(0xFFF5EBDD))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = state.selectedLook.name,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF5EBDD),
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(width = 36.dp, height = 3.dp)
+                        .background(accentColor, CircleShape),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCycleFlash) {
+                    val icon = when (state.flashMode) {
+                        FlashModeOption.OFF -> Icons.Rounded.FlashOff
+                        FlashModeOption.ON -> Icons.Rounded.FlashOn
+                        FlashModeOption.AUTO -> Icons.Rounded.FlashAuto
+                    }
+                    Icon(icon, contentDescription = "Flash ${state.flashMode.label}", tint = Color(0xFFF5EBDD))
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onCycleTimer)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Timer, contentDescription = "Timer", tint = Color(0xFFF5EBDD), modifier = Modifier.size(18.dp))
+                    if (state.timerOption != TimerOption.OFF) {
+                        Text(
+                            text = state.timerOption.label,
+                            color = accentColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
 
+        // Viewfinder window
+        val framePadding = when (state.effectiveParams.frameStyle) {
+            FrameStyle.INSTANT_WHITE -> 14.dp
+            FrameStyle.FILM_BORDER -> 8.dp
+            FrameStyle.DARK_MATTE -> 12.dp
+            FrameStyle.NONE -> 0.dp
+        }
+        val frameBg = when (state.effectiveParams.frameStyle) {
+            FrameStyle.INSTANT_WHITE -> Color(0xFFF8F5EE)
+            FrameStyle.FILM_BORDER -> Color(0xFF141210)
+            FrameStyle.DARK_MATTE -> Color(0xFF1C1916)
+            FrameStyle.NONE -> Color.Transparent
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(frameBg)
+                .border(2.dp, Color(0xFF473A30), RoundedCornerShape(18.dp))
+                .padding(
+                    start = framePadding,
+                    top = framePadding,
+                    end = framePadding,
+                    bottom = if (state.effectiveParams.frameStyle == FrameStyle.INSTANT_WHITE) 42.dp else framePadding,
+                ),
+        ) {
+            CameraPreview(
+                lensFacing = state.lensFacing,
+                flashMode = state.flashMode.cameraXMode,
+                zoomRatio = state.zoomRatio,
+                shaderParams = state.effectiveParams,
+                onImageCaptureReady = { imageCapture = it },
+                onZoomBoundsReady = onZoomBoundsReady,
+                onError = onCameraError,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+            )
+
+            // Live date stamp preview matching PhotoOverlayRenderer
+            if (state.dateStamp.enabled) {
+                val stampAlign = when (state.dateStamp.position) {
+                    DateStampPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+                    DateStampPosition.BOTTOM_LEFT -> Alignment.BottomStart
+                    DateStampPosition.TOP_RIGHT -> Alignment.TopEnd
+                }
+                val stampText = remember(state.dateStamp) {
+                    PhotoOverlayRenderer.formatDateStamp(
+                        System.currentTimeMillis(),
+                        state.dateStamp.style,
+                        state.dateStamp.customDateText,
+                    )
+                }
+                if (state.dateStamp.style == DateStampStyle.CAMCORDER) {
+                    Text(
+                        text = "PLAY \u25B6",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(state.dateStamp.color.argb),
+                        modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                    )
+                }
+                Text(
+                    text = stampText,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp,
+                    color = Color(state.dateStamp.color.argb),
+                    modifier = Modifier.align(stampAlign).padding(14.dp),
+                )
+            }
+
+            // Zoom toggle pill
+            if (state.maxZoom > 1.2f) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                        .background(Color(0x991A1512), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(1f, 2f.coerceAtMost(state.maxZoom)).distinct().forEach { z ->
+                        val active = kotlin.math.abs(state.zoomRatio - z) < 0.25f
+                        Text(
+                            text = "${z.toInt()}x",
+                            color = if (active) accentColor else Color(0xFFF5EBDD),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onZoomChange(z) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            // Big countdown overlay
+            if (state.countdownSeconds > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x55000000)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "${state.countdownSeconds}",
+                        fontSize = 84.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFF4E2),
+                    )
+                }
+            }
+        }
+
+        // Leatherette bottom deck: intensity, controls, swipeable mini shelf
         Column(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color(0xBB1A1614), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    KeepsakeSlider(
+                        value = state.intensity,
+                        onValueChange = onIntensityChange,
+                        accentColor = accentColor,
+                    )
+                }
+                IconButton(onClick = onOpenTweak) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Tweak", tint = Color(0xFFF5EBDD))
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Last shot thumbnail -> Gallery
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF2D241E))
+                        .border(1.dp, Color(0xFF5A4A3E), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenGallery),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val last = state.lastSavedUri
+                    if (last != null) {
+                        UriThumbnail(uri = last, maxEdge = 160, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(Icons.Rounded.Collections, contentDescription = "Gallery", tint = Color(0xFFCBBBA5))
+                    }
+                }
+
+                // Tactile shutter button
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFD8D0C4))
+                        .padding(5.dp)
+                        .clip(CircleShape)
+                        .background(if (state.isSaving) Color(0xFF6B5E52) else accentColor)
+                        .clickable(enabled = imageCapture != null && !state.isSaving) {
+                            requestCapture()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                    )
+                }
+
+                // Flip lens
+                IconButton(
+                    onClick = onToggleLens,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(Color(0xFF2D241E), CircleShape),
+                ) {
+                    Icon(Icons.Rounded.Cameraswitch, contentDescription = "Flip camera", tint = Color(0xFFF5EBDD))
+                }
+            }
+
+            // Swipeable mini shelf
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -217,50 +531,10 @@ private fun CameraContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 (BuiltInCameras.all + state.customLooks).forEach { look ->
-                    FilterChip(
+                    MiniCameraChip(
+                        look = look,
                         selected = look.id == state.selectedLook.id,
                         onClick = { onSelectLook(look) },
-                        label = { Text(look.name) },
-                    )
-                }
-            }
-
-            KeepsakeSlider(
-                value = state.intensity,
-                onValueChange = onIntensityChange,
-                accentColor = Color(state.selectedLook.accentHex),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onImportPhoto) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = "Import photo",
-                        tint = Color(0xFFF5EBDD),
-                    )
-                }
-                TextButton(onClick = onToggleLens) {
-                    Text("Flip", color = Color(0xFFF5EBDD))
-                }
-                Button(
-                    onClick = { requestCapture() },
-                    enabled = imageCapture != null && !state.isSaving,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(state.selectedLook.accentHex),
-                    ),
-                ) {
-                    Text(if (state.isSaving) "Saving..." else "Shutter")
-                }
-                IconButton(onClick = onOpenTweak) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Tweak",
-                        tint = Color(0xFFF5EBDD),
                     )
                 }
             }
@@ -271,6 +545,7 @@ private fun CameraContent(
 @Composable
 private fun CameraPermissionPrompt(
     onRequestPermission: () -> Unit,
+    onBackToShelf: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -281,8 +556,15 @@ private fun CameraPermissionPrompt(
         Text(
             text = "Keepsake needs the camera to take photos.",
             style = MaterialTheme.typography.titleMedium,
+            color = Color(0xFFF5EBDD),
         )
-        Box(modifier = Modifier.padding(top = 16.dp)) {
+        Row(
+            modifier = Modifier.padding(top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(onClick = onBackToShelf) {
+                Text("Back to shelf")
+            }
             Button(onClick = onRequestPermission) {
                 Text("Allow camera")
             }
