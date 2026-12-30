@@ -1,5 +1,6 @@
 package app.keepsake.camera
 
+import app.keepsake.camera.update.GitHubRelease
 import app.keepsake.camera.update.UpdateUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,5 +77,20 @@ class UpdateCheckerTest {
         assertEquals("v0.3.0", UpdateUtils.pickLatestNewerTag(tags, currentVersion = "0.2.5"))
         assertNull(UpdateUtils.pickLatestNewerTag(tags, currentVersion = "0.3.0"))
         assertNull(UpdateUtils.pickLatestNewerTag(tags, currentVersion = "1.0.0"))
+    }
+
+    @Test
+    fun pickLatestNewerReleaseFiltersDraftsPrereleasesAndUsesPublishedAtTieBreak() {
+        val releases = listOf(
+            GitHubRelease(tagName = "v0.4.0", publishedAt = "2026-12-30T19:00:00Z", prerelease = true),
+            GitHubRelease(tagName = "v0.5.0", publishedAt = "2026-12-30T20:00:00Z", draft = true),
+            GitHubRelease(tagName = "v0.2.0", publishedAt = "2026-12-30T17:00:00Z"),
+            GitHubRelease(tagName = "v0.3.0", publishedAt = "2026-12-30T18:00:00Z", body = "first"),
+            GitHubRelease(tagName = "v0.3.0", publishedAt = "2026-12-30T18:30:00Z", body = "newer"),
+        )
+        val picked = UpdateUtils.pickLatestNewerRelease(releases, currentVersion = "0.1.0")
+        assertEquals("v0.3.0", picked?.tagName)
+        assertEquals("newer", picked?.body)
+        assertNull(UpdateUtils.pickLatestNewerRelease(releases, currentVersion = "0.3.0"))
     }
 }

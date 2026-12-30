@@ -34,8 +34,9 @@ data class ReleaseInfo(
 )
 
 @Serializable
-private data class GitHubRelease(
+data class GitHubRelease(
     @SerialName("tag_name") val tagName: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
     val body: String = "",
     val draft: Boolean = false,
     val prerelease: Boolean = false,
@@ -43,7 +44,7 @@ private data class GitHubRelease(
 )
 
 @Serializable
-private data class GitHubAsset(
+data class GitHubAsset(
     val name: String = "",
     @SerialName("browser_download_url") val downloadUrl: String = "",
 )
@@ -81,15 +82,30 @@ object UpdateUtils {
     fun pickLatestNewerTag(candidateTags: List<String>, currentVersion: String): String? {
         return candidateTags
             .filter { isNewerVersion(it, currentVersion) }
+            .maxWithOrNull { a, b -> compareSemver(a, b) }
+    }
+
+    /**
+     * Filters out drafts/prereleases, keeps only versions strictly newer than [currentVersion],
+     * and picks the single latest release by highest semver (breaking ties by ISO-8601 `publishedAt`).
+     */
+    fun pickLatestNewerRelease(releases: List<GitHubRelease>, currentVersion: String): GitHubRelease? {
+        return releases
+            .filter { !it.draft && !it.prerelease && isNewerVersion(it.tagName, currentVersion) }
             .maxWithOrNull { a, b ->
-                val va = parseVersion(a) ?: return@maxWithOrNull -1
-                val vb = parseVersion(b) ?: return@maxWithOrNull 1
-                when {
-                    va.first != vb.first -> va.first.compareTo(vb.first)
-                    va.second != vb.second -> va.second.compareTo(vb.second)
-                    else -> va.third.compareTo(vb.third)
-                }
+                val semverCmp = compareSemver(a.tagName, b.tagName)
+                if (semverCmp != 0) semverCmp else a.publishedAt.compareTo(b.publishedAt)
             }
+    }
+
+    private fun compareSemver(a: String, b: String): Int {
+        val va = parseVersion(a) ?: return -1
+        val vb = parseVersion(b) ?: return 1
+        return when {
+            va.first != vb.first -> va.first.compareTo(vb.first)
+            va.second != vb.second -> va.second.compareTo(vb.second)
+            else -> va.third.compareTo(vb.third)
+        }
     }
 
     fun normalizeVersionLabel(tag: String): String = tag.trim().removePrefix("v")
@@ -180,39 +196,50 @@ class UpdateChecker(
     }
 
     /**
-     * Checks GitHub's single `/releases/latest` endpoint (minimal payload, no page-size cutoff,
-     * server-sorted to the latest published stable release) and offers an update only when that
-     * release is strictly newer than [currentVersion].
+     * Checks GitHub's releases list using the maximum supported page size (`per_page=100&page=1`).
+     * GitHub's REST API does not support a `sort` or `published_at` query parameter on `/releases`;
+     * it returns releases newest-first by default, and we additionally filter drafts/prereleases
+     * and sort client-side by semver + `published_at`.
+     *
+     * Never masks HTTP 404 (or other HTTP failures) as "Up to date".
      */
     suspend fun checkLatestRelease(): UpdateCheckResult = withContext(Dispatchers.IO) {
         if (repo.isBlank()) return@withContext UpdateCheckResult.Error("Update repository is not set.")
         try {
-            val url = URL("https://api.github.com/repos/$repo/releases/latest")
+            val url = URL("https://api.github.com/repos/$repo/releases?per_page=100&page=1")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 8_000
+                instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 setRequestProperty("User-Agent", "Keepsake-Android")
             }
             try {
                 val code = conn.responseCode
-                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = null)
-                    return@withContext UpdateCheckResult.UpToDate
+                if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) {
+                    val remaining = conn.getHeaderField("X-RateLimit-Remaining")
+                    val msg = if (remaining == "0" || code == 429) {
+                        "GitHub rate limit reached. Try again later."
+                    } else {
+                        "Couldn't check for updates (HTTP $code)."
+                    }
+                    return@withContext UpdateCheckResult.Error(msg)
                 }
                 if (code !in 200..299) {
                     return@withContext UpdateCheckResult.Error("Couldn't check for updates (HTTP $code).")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val release = json.decodeFromString<GitHubRelease>(body)
-                if (release.draft || release.prerelease || !UpdateUtils.isNewerVersion(release.tagName, currentVersion)) {
+                val allReleases = json.decodeFromString<List<GitHubRelease>>(body)
+                val release = UpdateUtils.pickLatestNewerRelease(allReleases, currentVersion)
+                if (release == null) {
                     UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = null)
                     return@withContext UpdateCheckResult.UpToDate
                 }
                 val apkAsset = release.assets.firstOrNull { it.name == "keepsake.apk" }
-                    ?: return@withContext UpdateCheckResult.Error("Release is missing keepsake.apk.")
+                    ?: return@withContext UpdateCheckResult.Error("Release ${release.tagName} is missing keepsake.apk.")
                 val shaAsset = release.assets.firstOrNull { it.name == "keepsake.apk.sha256" }
-                    ?: return@withContext UpdateCheckResult.Error("Release is missing keepsake.apk.sha256.")
+                    ?: return@withContext UpdateCheckResult.Error("Release ${release.tagName} is missing keepsake.apk.sha256.")
 
                 val info = ReleaseInfo(
                     tagName = release.tagName,
