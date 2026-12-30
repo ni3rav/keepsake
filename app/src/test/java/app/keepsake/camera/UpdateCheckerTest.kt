@@ -93,4 +93,19 @@ class UpdateCheckerTest {
         assertEquals("newer", picked?.body)
         assertNull(UpdateUtils.pickLatestNewerRelease(releases, currentVersion = "0.3.0"))
     }
+
+    @Test
+    fun decodeReleasesHandlesNullBodyAndPublishedAt() {
+        val raw = """
+            [
+              {"tag_name":"v0.1.1","published_at":null,"body":null,"draft":false,"prerelease":false,"assets":[]},
+              {"tag_name":"v0.3.3","published_at":"2026-12-30T19:00:00Z","body":"- Fix","draft":false,"prerelease":false,"unknown_field":123,"assets":[]}
+            ]
+        """.trimIndent()
+        val parsed = UpdateUtils.decodeReleases(raw)
+        assertEquals(2, parsed.size)
+        assertNull(parsed[0].body)
+        assertNull(parsed[0].publishedAt)
+        assertEquals("v0.3.3", UpdateUtils.pickLatestNewerRelease(parsed, "0.1.0")?.tagName)
+    }
 }

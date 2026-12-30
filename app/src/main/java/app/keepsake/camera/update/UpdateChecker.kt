@@ -36,8 +36,8 @@ data class ReleaseInfo(
 @Serializable
 data class GitHubRelease(
     @SerialName("tag_name") val tagName: String = "",
-    @SerialName("published_at") val publishedAt: String = "",
-    val body: String = "",
+    @SerialName("published_at") val publishedAt: String? = null,
+    val body: String? = null,
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     val assets: List<GitHubAsset> = emptyList(),
@@ -53,6 +53,14 @@ data class GitHubAsset(
 object UpdateUtils {
     private val versionRegex = Regex("""^v?(\d+)\.(\d+)\.(\d+)""")
     private val cachedApkRegex = Regex("""^keepsake-(.+)\.apk$""")
+    private val releaseJson = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
+
+    /** Decodes GitHub's releases array safely even when `body` or `published_at` are `null`. */
+    fun decodeReleases(rawJson: String): List<GitHubRelease> =
+        releaseJson.decodeFromString<List<GitHubRelease>>(rawJson)
 
     fun parseVersion(tag: String): Triple<Int, Int, Int>? {
         val match = versionRegex.find(tag.trim()) ?: return null
@@ -94,7 +102,7 @@ object UpdateUtils {
             .filter { !it.draft && !it.prerelease && isNewerVersion(it.tagName, currentVersion) }
             .maxWithOrNull { a, b ->
                 val semverCmp = compareSemver(a.tagName, b.tagName)
-                if (semverCmp != 0) semverCmp else a.publishedAt.compareTo(b.publishedAt)
+                if (semverCmp != 0) semverCmp else (a.publishedAt.orEmpty()).compareTo(b.publishedAt.orEmpty())
             }
     }
 
@@ -171,8 +179,6 @@ class UpdateChecker(
     private val repo: String,
     private val currentVersion: String,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
-
     private fun updatesDir(): File = File(context.cacheDir, "updates").apply { mkdirs() }
 
     /** Removes any already-installed or stale update APKs from cache to avoid wasting storage. */
@@ -230,7 +236,7 @@ class UpdateChecker(
                     return@withContext UpdateCheckResult.Error("Couldn't check for updates (HTTP $code).")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val allReleases = json.decodeFromString<List<GitHubRelease>>(body)
+                val allReleases = UpdateUtils.decodeReleases(body)
                 val release = UpdateUtils.pickLatestNewerRelease(allReleases, currentVersion)
                 if (release == null) {
                     UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = null)
@@ -244,7 +250,7 @@ class UpdateChecker(
                 val info = ReleaseInfo(
                     tagName = release.tagName,
                     versionName = UpdateUtils.normalizeVersionLabel(release.tagName),
-                    notes = release.body.trim().ifEmpty { "Bug fixes and improvements." },
+                    notes = release.body?.trim().orEmpty().ifEmpty { "Bug fixes and improvements." },
                     apkUrl = apkAsset.downloadUrl,
                     sha256Url = shaAsset.downloadUrl,
                 )
