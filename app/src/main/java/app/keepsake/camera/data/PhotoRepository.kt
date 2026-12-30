@@ -1,5 +1,6 @@
 package app.keepsake.camera.data
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
@@ -15,7 +16,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Saves finished JPEG bytes to the device gallery under Pictures/Keepsake. */
+data class KeepsakePhoto(
+    val uri: Uri,
+    val displayName: String,
+    val takenAtMs: Long,
+)
+
+/** Manages saving, reading, listing, and deleting photos under Pictures/Keepsake. */
 class PhotoRepository(private val context: Context) {
 
     suspend fun saveJpeg(jpeg: ByteArray, takenAt: Long = System.currentTimeMillis()): Uri =
@@ -81,6 +88,58 @@ class PhotoRepository(private val context: Context) {
             }
             uri
         }
+
+    suspend fun readBytes(uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IOException("Could not read selected photo")
+    }
+
+    suspend fun listPhotos(): List<KeepsakePhoto> = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_TAKEN,
+            MediaStore.Images.Media.DATE_ADDED,
+        )
+        val selection: String
+        val selectionArgs: Array<String>
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+            selectionArgs = arrayOf("${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME%")
+        } else {
+            @Suppress("DEPRECATION")
+            selection = "${MediaStore.Images.Media.DATA} LIKE ?"
+            selectionArgs = arrayOf("%/${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME/%")
+        }
+        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+
+        val results = mutableListOf<KeepsakePhoto>()
+        resolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val takenCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+            val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val name = cursor.getString(nameCol) ?: "Keepsake"
+                val taken = cursor.getLong(takenCol).takeIf { it > 0L }
+                    ?: (cursor.getLong(addedCol) * 1000L)
+                val uri = ContentUris.withAppendedId(collection, id)
+                results += KeepsakePhoto(uri = uri, displayName = name, takenAtMs = taken)
+            }
+        }
+        results
+    }
+
+    suspend fun deletePhoto(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        context.contentResolver.delete(uri, null, null) > 0
+    }
 
     companion object {
         const val ALBUM_NAME = "Keepsake"

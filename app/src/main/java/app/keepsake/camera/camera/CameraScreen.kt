@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,7 +35,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +56,10 @@ import app.keepsake.camera.ui.TweakPanelContent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
+fun CameraScreen(
+    viewModel: CameraViewModel = viewModel(),
+    onImportPhoto: () -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -104,6 +107,7 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
                     onOpenTweak = { showTweakSheet = true },
                     onPhotoCaptured = viewModel::onPhotoCaptured,
                     onCameraError = viewModel::onCameraError,
+                    onImportPhoto = onImportPhoto,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -120,7 +124,6 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
     if (showTweakSheet) {
         ModalBottomSheet(
             onDismissRequest = { showTweakSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Color(0xFF241E1A),
         ) {
             TweakPanelContent(
@@ -151,6 +154,7 @@ private fun CameraContent(
     onOpenTweak: () -> Unit,
     onPhotoCaptured: (ByteArray?) -> Unit,
     onCameraError: (String) -> Unit,
+    onImportPhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -232,6 +236,13 @@ private fun CameraContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = onImportPhoto) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = "Import photo",
+                        tint = Color(0xFFF5EBDD),
+                    )
+                }
                 TextButton(onClick = onToggleLens) {
                     Text("Flip", color = Color(0xFFF5EBDD))
                 }
