@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,18 +16,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,12 +51,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.keepsake.camera.pipeline.BuiltInCameras
 import app.keepsake.camera.pipeline.CameraLook
+import app.keepsake.camera.ui.KeepsakeSlider
+import app.keepsake.camera.ui.TweakPanelContent
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showTweakSheet by remember { mutableStateOf(false) }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -89,6 +101,7 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
                     onToggleLens = viewModel::toggleLens,
                     onSelectLook = viewModel::selectLook,
                     onIntensityChange = viewModel::setIntensity,
+                    onOpenTweak = { showTweakSheet = true },
                     onPhotoCaptured = viewModel::onPhotoCaptured,
                     onCameraError = viewModel::onCameraError,
                     modifier = Modifier.fillMaxSize(),
@@ -103,6 +116,30 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
             }
         }
     }
+
+    if (showTweakSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showTweakSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF241E1A),
+        ) {
+            TweakPanelContent(
+                accentHex = state.selectedLook.accentHex,
+                intensity = state.intensity,
+                tweaks = state.tweaks,
+                dateStamp = state.dateStamp,
+                baseFrameStyle = state.selectedLook.baseParams.frameStyle,
+                onIntensityChange = viewModel::setIntensity,
+                onTweaksChange = viewModel::setTweaks,
+                onDateStampChange = viewModel::setDateStamp,
+                onReset = viewModel::resetTweaks,
+                onSavePreset = { name, hex ->
+                    viewModel.saveCustomPreset(name, hex)
+                    showTweakSheet = false
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -111,6 +148,7 @@ private fun CameraContent(
     onToggleLens: () -> Unit,
     onSelectLook: (CameraLook) -> Unit,
     onIntensityChange: (Float) -> Unit,
+    onOpenTweak: () -> Unit,
     onPhotoCaptured: (ByteArray?) -> Unit,
     onCameraError: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -164,15 +202,17 @@ private fun CameraContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color(0xAA1A1614), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .background(Color(0xBB1A1614), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BuiltInCameras.all.forEach { look ->
+                (BuiltInCameras.all + state.customLooks).forEach { look ->
                     FilterChip(
                         selected = look.id == state.selectedLook.id,
                         onClick = { onSelectLook(look) },
@@ -181,10 +221,10 @@ private fun CameraContent(
                 }
             }
 
-            Slider(
+            KeepsakeSlider(
                 value = state.intensity,
                 onValueChange = onIntensityChange,
-                valueRange = 0f..1f,
+                accentColor = Color(state.selectedLook.accentHex),
             )
 
             Row(
@@ -205,10 +245,13 @@ private fun CameraContent(
                 ) {
                     Text(if (state.isSaving) "Saving..." else "Shutter")
                 }
-                Text(
-                    text = "${(state.intensity * 100).toInt()}%",
-                    color = Color(0xFFF5EBDD),
-                )
+                IconButton(onClick = onOpenTweak) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Tweak",
+                        tint = Color(0xFFF5EBDD),
+                    )
+                }
             }
         }
     }
