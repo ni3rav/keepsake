@@ -54,12 +54,16 @@ if [[ "$COMMAND" == "release" && -n "${KEEPSAKE_KEYSTORE_PATH:-}" ]]; then
         echo "Keystore not found: $KEEPSAKE_KEYSTORE_PATH" >&2
         exit 1
     fi
+    if [[ -z "${KEEPSAKE_KEYSTORE_PASSWORD:-}" || -z "${KEEPSAKE_KEY_ALIAS:-}" || -z "${KEEPSAKE_KEY_PASSWORD:-}" ]]; then
+        echo "Missing one of KEEPSAKE_KEYSTORE_PASSWORD, KEEPSAKE_KEY_ALIAS, KEEPSAKE_KEY_PASSWORD" >&2
+        exit 1
+    fi
     EXTRA_ARGS+=(
         -v "$KEEPSAKE_KEYSTORE_PATH:/run/secrets/keepsake.jks:ro"
         -e "KEEPSAKE_KEYSTORE_PATH=/run/secrets/keepsake.jks"
-        -e "KEEPSAKE_KEYSTORE_PASSWORD=${KEEPSAKE_KEYSTORE_PASSWORD:-}"
-        -e "KEEPSAKE_KEY_ALIAS=${KEEPSAKE_KEY_ALIAS:-}"
-        -e "KEEPSAKE_KEY_PASSWORD=${KEEPSAKE_KEY_PASSWORD:-}"
+        -e "KEEPSAKE_KEYSTORE_PASSWORD=${KEEPSAKE_KEYSTORE_PASSWORD}"
+        -e "KEEPSAKE_KEY_ALIAS=${KEEPSAKE_KEY_ALIAS}"
+        -e "KEEPSAKE_KEY_PASSWORD=${KEEPSAKE_KEY_PASSWORD}"
     )
 fi
 
@@ -86,8 +90,13 @@ case "$COMMAND" in
         echo "APK: $ROOT/dist/keepsake-debug.apk"
         ;;
     release)
+        rm -f "$ROOT/app/build/outputs/apk/release/"*.apk
         run_in_container gradle --no-daemon assembleRelease
-        APK="$(find "$ROOT/app/build/outputs/apk/release" -maxdepth 1 -name '*.apk' | head -n 1)"
+        if [[ -f "$ROOT/app/build/outputs/apk/release/app-release.apk" ]]; then
+            APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
+        else
+            APK="$(find "$ROOT/app/build/outputs/apk/release" -maxdepth 1 -name '*.apk' | head -n 1)"
+        fi
         if [[ -z "$APK" ]]; then
             echo "No release APK produced" >&2
             exit 1
@@ -97,6 +106,11 @@ case "$COMMAND" in
         if command -v sha256sum >/dev/null 2>&1; then
             (cd "$ROOT/dist" && sha256sum keepsake.apk > keepsake.apk.sha256)
             echo "SHA-256: $ROOT/dist/keepsake.apk.sha256"
+        fi
+        if [[ "$(basename "$APK")" == *"unsigned"* ]]; then
+            echo "WARNING: Built UNSIGNED release APK ($(basename "$APK")). Set KEEPSAKE_KEYSTORE_* env vars to sign." >&2
+        else
+            echo "Signed APK verified output: $(basename "$APK")"
         fi
         echo "APK: $ROOT/dist/keepsake-release.apk"
         ;;
