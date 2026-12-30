@@ -99,6 +99,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import app.keepsake.camera.pipeline.AccentLineStyle
 import app.keepsake.camera.pipeline.CaptionColor
 import app.keepsake.camera.pipeline.DateStampColor
 import app.keepsake.camera.pipeline.DateStampConfig
@@ -754,10 +756,10 @@ fun MaterialRangeSlider(
 }
 
 private enum class FrameSubTab(val label: String) {
-    STYLE("Style"),
-    SHAPE("Shape"),
-    DETAILS("Details"),
-    CAPTION("Caption"),
+    LOOK("Look"),
+    SIZE("Size"),
+    TEXTURE("Texture"),
+    TEXT("Text"),
 }
 
 private enum class DateSubTab(val label: String) {
@@ -766,11 +768,17 @@ private enum class DateSubTab(val label: String) {
     TUNE("Tune"),
 }
 
-private enum class FrameSliderKind(val label: String, val min: Float, val max: Float, val isPercent: Boolean) {
-    WIDTH("Border width", 0.02f, 0.16f, true),
-    CHIN("Bottom chin", 1.0f, 4.5f, false),
-    RADIUS("Corner radius", 0.015f, 0.14f, true),
-    OPACITY("Border opacity", 0.25f, 1.0f, true),
+private enum class FrameSliderKind(val label: String, val min: Float, val max: Float, val isPercent: Boolean, val tooltip: String) {
+    WIDTH("Width", 0.02f, 0.18f, true, "Adjusts the thickness of the border around your photo."),
+    CHIN("Chin", 1.0f, 4.5f, false, "Adds weighted bottom margin — works on every frame style."),
+    RADIUS("Corners", 0.0f, 0.14f, true, "Rounds the inner photo corners from razor-sharp to pill-soft."),
+    OPACITY("Opacity", 0.25f, 1.0f, true, "Blends the paper border softly against the dark backdrop."),
+    SHADOW("Shadow", 0.0f, 1.0f, true, "Controls recessed well depth shadow inside the photo opening."),
+}
+
+private enum class TextureSliderKind(val label: String) {
+    PAPER("Paper grain"),
+    LINE("Line weight"),
 }
 
 private enum class DateSliderKind(val label: String, val icon: ImageVector, val min: Float, val max: Float) {
@@ -815,8 +823,9 @@ fun SnapseedBottomDock(
     val density = LocalDensity.current
     var activeTab by remember { mutableStateOf(TuneDockTab.DIAL) }
     var activeTier by remember { mutableStateOf(activeParam.tier) }
-    var frameSubTab by remember { mutableStateOf(FrameSubTab.STYLE) }
+    var frameSubTab by remember { mutableStateOf(FrameSubTab.LOOK) }
     var frameSlider by remember { mutableStateOf(FrameSliderKind.WIDTH) }
+    var textureSlider by remember { mutableStateOf(TextureSliderKind.PAPER) }
     var dateSubTab by remember { mutableStateOf(DateSubTab.STYLE) }
     var dateSlider by remember { mutableStateOf(DateSliderKind.SIZE) }
 
@@ -981,7 +990,7 @@ fun SnapseedBottomDock(
                 }
 
                 TuneDockTab.FRAME -> {
-                    // Compact sub-tabs for Frame Builder (only shown when a frame style is active)
+                    // Clean header + 4 clear pills (Look / Size / Texture / Text)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1011,47 +1020,51 @@ fun SnapseedBottomDock(
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(if (sel) accentColor else Color.Transparent)
                                             .clickable { frameSubTab = sub }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            .padding(horizontal = 9.dp, vertical = 4.dp),
                                     )
                                 }
                             }
                         }
                     }
 
-                    when (if (activeFrame.style == FrameStyle.NONE) FrameSubTab.STYLE else frameSubTab) {
-                        FrameSubTab.STYLE -> {
+                    when (if (activeFrame.style == FrameStyle.NONE) FrameSubTab.LOOK else frameSubTab) {
+                        FrameSubTab.LOOK -> {
+                            // Row 1: Visual miniature thumbnails showing real proportions of each frame style.
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 FrameStyle.entries.forEach { style ->
-                                    val icon = when (style) {
-                                        FrameStyle.NONE -> Icons.Rounded.Close
-                                        FrameStyle.INSTANT -> Icons.Rounded.CropPortrait
-                                        FrameStyle.FILM_BORDER -> Icons.Rounded.FilterFrames
-                                        FrameStyle.MATTE -> Icons.Rounded.CropDin
-                                        FrameStyle.FINE_LINE -> Icons.Rounded.BorderInner
-                                        FrameStyle.ROUNDED -> Icons.Rounded.RoundedCorner
-                                    }
                                     val desc = when (style) {
                                         FrameStyle.NONE -> "No border around your photo."
-                                        FrameStyle.INSTANT -> "Polaroid print with thick bottom chin & recessed inner well shadow."
-                                        FrameStyle.FILM_BORDER -> "35mm film strip with sprocket perforations, rails & edge markings."
+                                        FrameStyle.INSTANT -> "Polaroid print with thick bottom chin & recessed well shadow."
+                                        FrameStyle.FILM_BORDER -> "35mm film strip with sprocket perforations, rails & rebate text."
                                         FrameStyle.MATTE -> "Museum gallery mat with wide 3D beveled inner edge."
-                                        FrameStyle.FINE_LINE -> "Minimal editorial print with outer rule & corner registration ticks."
-                                        FrameStyle.ROUNDED -> "Sculpted rounded vintage mount with double halo ring."
+                                        FrameStyle.FINE_LINE -> "Minimal editorial print with outer rule & corner L-ticks."
+                                        FrameStyle.ROUNDED -> "Sculpted rounded vintage mount with soft drop shadow."
                                     }
-                                    IconToolButton(
-                                        icon = icon,
-                                        label = style.label,
+                                    FrameStyleSwatch(
+                                        style = style,
+                                        paperColor = Color(activeFrame.color.argb),
                                         selected = activeFrame.style == style,
-                                        modified = false,
                                         accentColor = accentColor,
                                         onClick = {
-                                            onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(style = style)))
+                                            val nextRadius = if (style == FrameStyle.ROUNDED && activeFrame.cornerRadius < 0.015f) {
+                                                0.07f
+                                            } else {
+                                                activeFrame.cornerRadius
+                                            }
+                                            onTweaksChange(
+                                                tweaks.copy(
+                                                    frameOverride = activeFrame.copy(
+                                                        style = style,
+                                                        cornerRadius = nextRadius,
+                                                    ),
+                                                ),
+                                            )
                                         },
                                         onHoldChange = { holding ->
                                             if (holding) showTooltip("${style.label} frame", desc, true)
@@ -1059,7 +1072,17 @@ fun SnapseedBottomDock(
                                         },
                                     )
                                 }
-                                if (activeFrame.style != FrameStyle.NONE) {
+                            }
+
+                            // Row 2: Paper colors ALWAYS visible (never buried behind scrolling styles!).
+                            if (activeFrame.style != FrameStyle.NONE) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     FrameColor.entries.forEach { color ->
                                         ColorDotSwatch(
                                             label = color.label,
@@ -1073,14 +1096,52 @@ fun SnapseedBottomDock(
                                     }
                                 }
                             }
+
+                            // Contextual Film controls shown directly under Look when Film is active.
+                            if (activeFrame.style == FrameStyle.FILM_BORDER) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ToggleChip(
+                                        icon = Icons.Rounded.ViewColumn,
+                                        label = "Holes",
+                                        selected = activeFrame.sprocketHoles,
+                                        accentColor = accentColor,
+                                        onClick = {
+                                            onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(sprocketHoles = !activeFrame.sprocketHoles)))
+                                        },
+                                    )
+                                    ToggleChip(
+                                        icon = Icons.Rounded.Label,
+                                        label = "Rebate",
+                                        selected = activeFrame.filmMarkings,
+                                        accentColor = accentColor,
+                                        onClick = {
+                                            onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(filmMarkings = !activeFrame.filmMarkings)))
+                                        },
+                                    )
+                                    ToggleChip(
+                                        icon = Icons.Rounded.Edit,
+                                        label = "${activeFrame.filmEdgeText.take(10)} · ${activeFrame.filmFrameNumber}",
+                                        selected = false,
+                                        accentColor = accentColor,
+                                        onClick = { showFilmMarkingDialog = true },
+                                    )
+                                }
+                            }
                         }
 
-                        FrameSubTab.SHAPE -> {
+                        FrameSubTab.SIZE -> {
                             val currentVal = when (frameSlider) {
                                 FrameSliderKind.WIDTH -> activeFrame.thickness
                                 FrameSliderKind.CHIN -> activeFrame.bottomChinRatio
                                 FrameSliderKind.RADIUS -> activeFrame.cornerRadius
                                 FrameSliderKind.OPACITY -> activeFrame.borderOpacity
+                                FrameSliderKind.SHADOW -> activeFrame.innerShadow
                             }
                             val readout = if (frameSlider.isPercent) {
                                 "${(currentVal * 100).roundToInt()}%"
@@ -1093,29 +1154,32 @@ fun SnapseedBottomDock(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     FrameSliderKind.entries.forEach { kind ->
                                         val sel = frameSlider == kind
                                         Text(
-                                            text = when (kind) {
-                                                FrameSliderKind.WIDTH -> "Width"
-                                                FrameSliderKind.CHIN -> "Chin"
-                                                FrameSliderKind.RADIUS -> "Radius"
-                                                FrameSliderKind.OPACITY -> "Opacity"
-                                            },
+                                            text = kind.label,
                                             fontSize = 11.sp,
                                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (sel) accentColor else Color(0xFFCBBBA5),
+                                            color = if (sel) Color(0xFF1A1512) else Color(0xFFD6C7B2),
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(if (sel) accentColor.copy(alpha = 0.2f) else Color(0x16FFFFFF))
-                                                .clickable { frameSlider = kind }
-                                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                .background(if (sel) accentColor else Color(0x1EFFFFFF))
+                                                .tapAndHoldTooltip(
+                                                    onClick = { frameSlider = kind },
+                                                    onHoldChange = { h ->
+                                                        if (h) showTooltip(kind.label, kind.tooltip, true)
+                                                        else tooltip = tooltip?.copy(isHolding = false)
+                                                    },
+                                                    onLongHaptic = {},
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
                                         )
                                     }
                                 }
+                                Spacer(Modifier.width(8.dp))
                                 Text(readout, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold)
                             }
                             MaterialRangeSlider(
@@ -1130,110 +1194,100 @@ fun SnapseedBottomDock(
                                         FrameSliderKind.CHIN -> activeFrame.copy(bottomChinRatio = v)
                                         FrameSliderKind.RADIUS -> activeFrame.copy(cornerRadius = v)
                                         FrameSliderKind.OPACITY -> activeFrame.copy(borderOpacity = v)
+                                        FrameSliderKind.SHADOW -> activeFrame.copy(innerShadow = v)
                                     }
                                     onTweaksChange(tweaks.copy(frameOverride = updated))
                                 },
                             )
                         }
 
-                        FrameSubTab.DETAILS -> {
+                        FrameSubTab.TEXTURE -> {
+                            val texVal = if (textureSlider == TextureSliderKind.PAPER) {
+                                activeFrame.paperTexture
+                            } else {
+                                activeFrame.accentLineWidth
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Icon(Icons.Rounded.Texture, contentDescription = null, tint = accentColor, modifier = Modifier.size(14.dp))
-                                    Text("Paper texture", color = Color(0xFFE6D9C7), fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TextureSliderKind.entries.forEach { kind ->
+                                        val sel = textureSlider == kind
+                                        Text(
+                                            text = kind.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (sel) Color(0xFF1A1512) else Color(0xFFD6C7B2),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (sel) accentColor else Color(0x1EFFFFFF))
+                                                .clickable { textureSlider = kind }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
                                 }
-                                Text("${(activeFrame.paperTexture * 100).roundToInt()}%", fontFamily = FontFamily.Monospace, color = accentColor, fontSize = 11.sp)
+                                Text("${(texVal * 100).roundToInt()}%", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold)
                             }
                             MaterialRangeSlider(
-                                value = activeFrame.paperTexture,
+                                value = texVal,
                                 min = 0f,
                                 max = 1f,
                                 signed = false,
                                 accentColor = accentColor,
                                 onValueChange = { v ->
-                                    onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(paperTexture = v)))
+                                    val updated = if (textureSlider == TextureSliderKind.PAPER) {
+                                        activeFrame.copy(paperTexture = v)
+                                    } else {
+                                        activeFrame.copy(accentLineWidth = v, innerBorder = v > 0.02f || activeFrame.innerBorder)
+                                    }
+                                    onTweaksChange(tweaks.copy(frameOverride = updated))
                                 },
                             )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                IconToolButton(
+                                ToggleChip(
                                     icon = Icons.Rounded.BorderInner,
-                                    label = "Accent",
+                                    label = if (activeFrame.innerBorder) "Line on" else "Line off",
                                     selected = activeFrame.innerBorder,
-                                    modified = false,
                                     accentColor = accentColor,
                                     onClick = {
                                         onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(innerBorder = !activeFrame.innerBorder)))
                                     },
-                                    onHoldChange = { h ->
-                                        if (h) showTooltip("Accent line", "Toggles inner border line, corner ticks, or halo ring.", true)
-                                        else tooltip = tooltip?.copy(isHolding = false)
-                                    },
                                 )
-                                IconToolButton(
-                                    icon = Icons.Rounded.LineWeight,
-                                    label = "Weight",
-                                    selected = false,
-                                    modified = activeFrame.accentLineWidth > 0.6f,
-                                    accentColor = accentColor,
-                                    onClick = {
-                                        val next = when {
-                                            activeFrame.accentLineWidth < 0.35f -> 0.5f
-                                            activeFrame.accentLineWidth < 0.7f -> 0.9f
-                                            else -> 0.2f
-                                        }
-                                        onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(accentLineWidth = next)))
-                                    },
-                                    onHoldChange = { h ->
-                                        if (h) showTooltip("Line weight", "Tap to cycle thin, medium, and bold accent strokes.", true)
-                                        else tooltip = tooltip?.copy(isHolding = false)
-                                    },
-                                )
-                                if (activeFrame.style == FrameStyle.FILM_BORDER) {
-                                    IconToolButton(
-                                        icon = Icons.Rounded.ViewColumn,
-                                        label = "Holes",
-                                        selected = activeFrame.sprocketHoles,
-                                        modified = false,
-                                        accentColor = accentColor,
-                                        onClick = {
-                                            onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(sprocketHoles = !activeFrame.sprocketHoles)))
-                                        },
-                                        onHoldChange = { h ->
-                                            if (h) showTooltip("Sprocket holes", "35mm film perforations along both side rails.", true)
-                                            else tooltip = tooltip?.copy(isHolding = false)
-                                        },
-                                    )
-                                    IconToolButton(
-                                        icon = Icons.Rounded.Label,
-                                        label = "Rebate",
-                                        selected = activeFrame.filmMarkings,
-                                        modified = false,
-                                        accentColor = accentColor,
-                                        onClick = {
-                                            onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(filmMarkings = !activeFrame.filmMarkings)))
-                                        },
-                                        onHoldChange = { h ->
-                                            if (h) showTooltip("Film markings", "Shows amber film stock text & frame number on the top border.", true)
-                                            else tooltip = tooltip?.copy(isHolding = false)
-                                        },
-                                    )
-                                    IconToolButton(
-                                        icon = Icons.Rounded.Edit,
-                                        label = "Stock #",
-                                        selected = false,
-                                        modified = false,
-                                        accentColor = accentColor,
-                                        onClick = { showFilmMarkingDialog = true },
+                                AccentLineStyle.entries.forEach { ls ->
+                                    val sel = activeFrame.accentLineStyle == ls
+                                    Text(
+                                        text = ls.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (sel) accentColor else Color(0xFFD6C7B2),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (sel) accentColor.copy(alpha = 0.22f) else Color(0x18FFFFFF))
+                                            .border(
+                                                if (sel) 1.dp else 0.dp,
+                                                if (sel) accentColor else Color.Transparent,
+                                                RoundedCornerShape(10.dp),
+                                            )
+                                            .clickable {
+                                                onTweaksChange(
+                                                    tweaks.copy(
+                                                        frameOverride = activeFrame.copy(
+                                                            accentLineStyle = ls,
+                                                            innerBorder = true,
+                                                        ),
+                                                    ),
+                                                )
+                                                textureSlider = TextureSliderKind.LINE
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
                                     )
                                 }
                                 FrameAccentColor.entries.forEach { ac ->
@@ -1250,7 +1304,7 @@ fun SnapseedBottomDock(
                             }
                         }
 
-                        FrameSubTab.CAPTION -> {
+                        FrameSubTab.TEXT -> {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1260,7 +1314,7 @@ fun SnapseedBottomDock(
                                     Icon(Icons.Rounded.FormatSize, contentDescription = null, tint = accentColor, modifier = Modifier.size(14.dp))
                                     Text("Caption size", color = Color(0xFFE6D9C7), fontSize = 11.sp)
                                 }
-                                Text("${(activeFrame.captionSize * 100).roundToInt()}%", fontFamily = FontFamily.Monospace, color = accentColor, fontSize = 11.sp)
+                                Text("${(activeFrame.captionSize * 100).roundToInt()}%", fontFamily = FontFamily.Monospace, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             MaterialRangeSlider(
                                 value = activeFrame.captionSize,
@@ -1281,13 +1335,13 @@ fun SnapseedBottomDock(
                             ) {
                                 IconToolButton(
                                     icon = Icons.Rounded.Edit,
-                                    label = "Text",
+                                    label = if (activeFrame.captionText.isNullOrBlank()) "Add text" else "Edit text",
                                     selected = !activeFrame.captionText.isNullOrBlank(),
                                     modified = false,
                                     accentColor = accentColor,
                                     onClick = { showCaptionDialog = true },
                                     onHoldChange = { h ->
-                                        if (h) showTooltip("Frame caption", "Add a note below your photo inside the frame.", true)
+                                        if (h) showTooltip("Frame caption", "Add a handwritten or serif note centered in the bottom margin.", true)
                                         else tooltip = tooltip?.copy(isHolding = false)
                                     },
                                 )
@@ -1742,6 +1796,132 @@ fun SnapseedBottomDock(
                 onTweaksChange(tweaks.copy(frameOverride = activeFrame.copy(captionFont = font)))
             },
             onDismiss = { showCaptionFontSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun FrameStyleSwatch(
+    style: FrameStyle,
+    paperColor: Color,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    onHoldChange: (Boolean) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .width(58.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .tapAndHoldTooltip(
+                onClick = onClick,
+                onHoldChange = onHoldChange,
+                onLongHaptic = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+            )
+            .padding(vertical = 2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 42.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) accentColor.copy(alpha = 0.22f) else Color(0x18FFFFFF))
+                .border(
+                    width = if (selected) 1.8.dp else 1.dp,
+                    color = if (selected) accentColor else Color(0x33F5EBDD),
+                    shape = RoundedCornerShape(8.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (style == FrameStyle.NONE) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "None",
+                    tint = if (selected) accentColor else Color(0xFFCBBBA5),
+                    modifier = Modifier.size(18.dp),
+                )
+            } else {
+                Canvas(modifier = Modifier.size(width = 30.dp, height = 30.dp)) {
+                    val photoFill = Color(0xFF5D7686)
+                    val paper = if (style == FrameStyle.FILM_BORDER) Color(0xFF1F1A17) else paperColor
+                    val ink = if (style == FrameStyle.FILM_BORDER) Color(0xFFE8A84C) else Color(0xFF3E3126)
+                    drawRoundRect(paper, cornerRadius = CornerRadius(if (style == FrameStyle.ROUNDED) 7f else 2f))
+                    when (style) {
+                        FrameStyle.INSTANT -> {
+                            drawRect(photoFill, topLeft = Offset(3.dp.toPx(), 2.5.dp.toPx()), size = Size(size.width - 6.dp.toPx(), size.height - 10.5.dp.toPx()))
+                        }
+                        FrameStyle.FILM_BORDER -> {
+                            drawRect(photoFill, topLeft = Offset(5.5.dp.toPx(), 4.dp.toPx()), size = Size(size.width - 11.dp.toPx(), size.height - 8.dp.toPx()))
+                            repeat(3) { i ->
+                                val y = 6.dp.toPx() + i * 6.8.dp.toPx()
+                                drawRect(Color(0xFFEBE2D3), Offset(1.8.dp.toPx(), y), Size(2.4.dp.toPx(), 4.dp.toPx()))
+                                drawRect(Color(0xFFEBE2D3), Offset(size.width - 4.2.dp.toPx(), y), Size(2.4.dp.toPx(), 4.dp.toPx()))
+                            }
+                            drawRect(ink, Offset(5.5.dp.toPx(), 1.8.dp.toPx()), Size(6.dp.toPx(), 1.2.dp.toPx()))
+                        }
+                        FrameStyle.MATTE -> {
+                            drawRect(Color(0x8830241A), Offset(5.dp.toPx(), 5.dp.toPx()), Size(size.width - 10.dp.toPx(), size.height - 10.dp.toPx()))
+                            drawRect(photoFill, Offset(6.5.dp.toPx(), 6.5.dp.toPx()), Size(size.width - 13.dp.toPx(), size.height - 13.dp.toPx()))
+                        }
+                        FrameStyle.FINE_LINE -> {
+                            drawRect(ink.copy(alpha = 0.7f), Offset(2.dp.toPx(), 2.dp.toPx()), Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()), style = Stroke(width = 1.dp.toPx()))
+                            drawRect(photoFill, Offset(5.dp.toPx(), 5.dp.toPx()), Size(size.width - 10.dp.toPx(), size.height - 10.dp.toPx()))
+                        }
+                        FrameStyle.ROUNDED -> {
+                            drawRoundRect(photoFill, Offset(3.5.dp.toPx(), 3.5.dp.toPx()), Size(size.width - 7.dp.toPx(), size.height - 7.dp.toPx()), CornerRadius(6.dp.toPx()))
+                        }
+                        FrameStyle.NONE -> Unit
+                    }
+                }
+            }
+        }
+        Text(
+            text = style.label,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color(0xFFFFF8EC) else Color(0xFFCBBBA5),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ToggleChip(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accentColor.copy(alpha = 0.22f) else Color(0x18FFFFFF))
+            .border(
+                width = 1.dp,
+                color = if (selected) accentColor else Color(0x33F5EBDD),
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) accentColor else Color(0xFFD6C7B2),
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color(0xFFFFF8EC) else Color(0xFFD6C7B2),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

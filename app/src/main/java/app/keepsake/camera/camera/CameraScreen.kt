@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -400,7 +399,8 @@ private fun CameraBodyContent(
         ) {
             FramedViewfinderContainer(
                 frame = activeFrame,
-                modifier = Modifier.aspectRatio(targetAspect, matchHeightConstraintsFirst = targetAspect < 1f),
+                photoAspect = targetAspect,
+                modifier = Modifier.fillMaxSize(),
             ) {
                 CameraPreview(
                     lensFacing = state.lensFacing,

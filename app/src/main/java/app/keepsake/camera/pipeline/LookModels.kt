@@ -68,11 +68,20 @@ enum class FrameStyle(val label: String) {
 enum class FrameColor(val label: String, val argb: Long) {
     WHITE("White", 0xFFF8F5EEL),
     IVORY("Ivory", 0xFFEFE4D0L),
-    OBSIDIAN("Black", 0xFF171513L),
-    ESPRESSO("Espresso", 0xFF33261EL),
+    KRAFT("Kraft", 0xFFC5A680L),
     SAGE("Sage", 0xFFD2D8CAL),
     DUST_ROSE("Rose", 0xFFEAD7D1L),
+    OBSIDIAN("Black", 0xFF171513L),
+    ESPRESSO("Espresso", 0xFF33261EL),
     SLATE("Slate", 0xFF28313BL),
+    BURGUNDY("Wine", 0xFF4A2528L),
+}
+
+@Serializable
+enum class AccentLineStyle(val label: String) {
+    SOLID("Solid"),
+    DOUBLE("Double"),
+    DASHED("Dashed"),
 }
 
 @Serializable
@@ -106,18 +115,20 @@ enum class TextAlignOption(val label: String) {
 data class FrameConfig(
     val style: FrameStyle = FrameStyle.NONE,
     val color: FrameColor = FrameColor.WHITE,
-    val thickness: Float = 0.06f,         // 0.02..0.16 relative to short edge
-    val bottomChinRatio: Float = 2.6f,    // 1.0..4.5 multiplier for bottom chin (Instant / weighted)
-    val cornerRadius: Float = 0.055f,     // 0.0..0.12 relative to short edge
-    val borderOpacity: Float = 1f,        // 0.25..1.0
+    val thickness: Float = 0.06f,         // 0.02..0.18 relative to short edge
+    val bottomChinRatio: Float = 2.6f,    // 1.0..4.5 multiplier for weighted bottom chin
+    val cornerRadius: Float = 0.0f,       // 0.0..0.14 relative to short edge (works on ALL styles)
+    val borderOpacity: Float = 1f,        // 0.25..1.0 blended cleanly over warm dark backdrop
     val accentLineWidth: Float = 0.45f,   // 0.0..1.0 normalized hairline/rule weight
+    val accentLineStyle: AccentLineStyle = AccentLineStyle.SOLID,
     val accentLineColor: FrameAccentColor = FrameAccentColor.AUTO,
     val innerBorder: Boolean = true,
+    val innerShadow: Float = 0.45f,       // 0.0..1.0 recessed well depth shadow
     val sprocketHoles: Boolean = true,
     val filmMarkings: Boolean = true,
     val filmEdgeText: String = "KEEPSAKE 400",
     val filmFrameNumber: String = "12A",
-    val paperTexture: Float = 0.25f,      // 0.0..1.0 subtle matte grain speckles on border
+    val paperTexture: Float = 0.25f,      // 0.0..1.0 tactile cotton rag grain & fibers
     val captionText: String? = null,
     val captionFont: FontRef = FontRef.SERIF_ITALIC,
     val captionSize: Float = 1.0f,        // 0.6..1.8 multiplier

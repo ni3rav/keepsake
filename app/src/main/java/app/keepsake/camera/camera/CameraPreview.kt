@@ -52,7 +52,9 @@ fun CameraPreview(
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+            // TextureView mode ensures Compose rounded clipping, inner shadows, and frame overlays
+            // composite accurately over the live viewfinder on all Android devices.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
 

@@ -37,6 +37,8 @@ data class ReleaseInfo(
 private data class GitHubRelease(
     @SerialName("tag_name") val tagName: String = "",
     val body: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
     val assets: List<GitHubAsset> = emptyList(),
 )
 
@@ -70,6 +72,24 @@ object UpdateUtils {
             cand.second != curr.second -> cand.second > curr.second
             else -> cand.third > curr.third
         }
+    }
+
+    /**
+     * Given multiple candidate release tags (e.g. when the user skipped several updates),
+     * returns only the single highest semver tag strictly newer than [currentVersion].
+     */
+    fun pickLatestNewerTag(candidateTags: List<String>, currentVersion: String): String? {
+        return candidateTags
+            .filter { isNewerVersion(it, currentVersion) }
+            .maxWithOrNull { a, b ->
+                val va = parseVersion(a) ?: return@maxWithOrNull -1
+                val vb = parseVersion(b) ?: return@maxWithOrNull 1
+                when {
+                    va.first != vb.first -> va.first.compareTo(vb.first)
+                    va.second != vb.second -> va.second.compareTo(vb.second)
+                    else -> va.third.compareTo(vb.third)
+                }
+            }
     }
 
     fun normalizeVersionLabel(tag: String): String = tag.trim().removePrefix("v")
@@ -159,7 +179,11 @@ class UpdateChecker(
         }
     }
 
-    /** Checks the latest GitHub release and clearly separates up-to-date from offline/error. */
+    /**
+     * Checks GitHub's single `/releases/latest` endpoint (minimal payload, no page-size cutoff,
+     * server-sorted to the latest published stable release) and offers an update only when that
+     * release is strictly newer than [currentVersion].
+     */
     suspend fun checkLatestRelease(): UpdateCheckResult = withContext(Dispatchers.IO) {
         if (repo.isBlank()) return@withContext UpdateCheckResult.Error("Update repository is not set.")
         try {
@@ -172,12 +196,16 @@ class UpdateChecker(
             }
             try {
                 val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = null)
+                    return@withContext UpdateCheckResult.UpToDate
+                }
                 if (code !in 200..299) {
                     return@withContext UpdateCheckResult.Error("Couldn't check for updates (HTTP $code).")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val release = json.decodeFromString<GitHubRelease>(body)
-                if (!UpdateUtils.isNewerVersion(release.tagName, currentVersion)) {
+                if (release.draft || release.prerelease || !UpdateUtils.isNewerVersion(release.tagName, currentVersion)) {
                     UpdateUtils.cleanupOldApks(updatesDir(), currentVersion, keepVersion = null)
                     return@withContext UpdateCheckResult.UpToDate
                 }

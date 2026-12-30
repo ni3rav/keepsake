@@ -68,4 +68,13 @@ class UpdateCheckerTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun pickLatestNewerTagReturnsOnlyHighestSemverWhenSkippingMultiple() {
+        val tags = listOf("v0.1.0", "v0.1.1", "v0.1.2", "v0.2.0", "v0.3.0", "v0.2.5", "not-semver")
+        assertEquals("v0.3.0", UpdateUtils.pickLatestNewerTag(tags, currentVersion = "0.1.0"))
+        assertEquals("v0.3.0", UpdateUtils.pickLatestNewerTag(tags, currentVersion = "0.2.5"))
+        assertNull(UpdateUtils.pickLatestNewerTag(tags, currentVersion = "0.3.0"))
+        assertNull(UpdateUtils.pickLatestNewerTag(tags, currentVersion = "1.0.0"))
+    }
 }
