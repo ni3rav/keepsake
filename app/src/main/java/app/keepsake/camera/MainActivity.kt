@@ -3,26 +3,32 @@ package app.keepsake.camera
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.Color
+import app.keepsake.camera.camera.CameraScreen
 
 object Keepsake {
     const val NAME = "Keepsake"
 }
+
+private val KeepsakeColors = lightColorScheme(
+    primary = Color(0xFF8C5A3C),
+    onPrimary = Color(0xFFFFF8F0),
+    secondary = Color(0xFFB08D6E),
+    background = Color(0xFFF5EBDD),
+    surface = Color(0xFFF5EBDD),
+    onBackground = Color(0xFF2E2118),
+    onSurface = Color(0xFF2E2118),
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             KeepsakeTheme {
-                KeepsakeApp()
+                CameraScreen()
             }
         }
     }
@@ -30,22 +36,5 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun KeepsakeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(content = content)
-}
-
-@Composable
-fun KeepsakeApp() {
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(text = Keepsake.NAME, style = MaterialTheme.typography.headlineLarge)
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun KeepsakeAppPreview() {
-    KeepsakeTheme {
-        KeepsakeApp()
-    }
+    MaterialTheme(colorScheme = KeepsakeColors, content = content)
 }
