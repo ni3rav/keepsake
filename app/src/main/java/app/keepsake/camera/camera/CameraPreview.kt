@@ -1,6 +1,9 @@
 package app.keepsake.camera.camera
 
 import android.view.Surface
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraEffect
@@ -21,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -52,9 +56,31 @@ fun CameraPreview(
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            // TextureView mode ensures Compose rounded clipping, inner shadows, and frame overlays
+            // TextureView mode ensures Compose clipping, inner shadows, and frame overlays
             // composite accurately over the live viewfinder on all Android devices.
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BOUNDS
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+    }
+    // Wrap PreviewView in a bounds-clipped FrameLayout so its internal TextureView never
+    // overflows into surrounding frame borders on OEM Android builds (e.g., ColorOS/OneUI).
+    val container = remember {
+        FrameLayout(context).apply {
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BOUNDS
+            addView(
+                previewView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
         }
     }
 
@@ -141,7 +167,19 @@ fun CameraPreview(
         }
     }
 
-    AndroidView(factory = { previewView }, modifier = modifier)
+    AndroidView(
+        factory = { container },
+        update = { view ->
+            view.clipChildren = true
+            view.clipToOutline = true
+            view.invalidateOutline()
+            previewView.clipToOutline = true
+            previewView.invalidateOutline()
+            view.requestLayout()
+            previewView.requestLayout()
+        },
+        modifier = modifier.clipToBounds(),
+    )
 }
 
 /** Captures a full-resolution JPEG in memory and closes the ImageProxy. */

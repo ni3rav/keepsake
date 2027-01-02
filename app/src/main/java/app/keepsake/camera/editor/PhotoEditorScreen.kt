@@ -67,6 +67,7 @@ import app.keepsake.camera.pipeline.resolveEffectiveParams
 import app.keepsake.camera.ui.MaterialCenteredSlider
 import app.keepsake.camera.ui.SnapseedBottomDock
 import app.keepsake.camera.ui.SnapseedGestureOverlay
+import app.keepsake.camera.ui.TuneDockTab
 import app.keepsake.camera.ui.TuneParam
 import kotlinx.coroutines.launch
 
@@ -98,6 +99,7 @@ fun PhotoEditorScreen(
     var isSaving by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
     var tuningActive by remember { mutableStateOf(false) }
+    var activeDockTab by remember { mutableStateOf(TuneDockTab.DIAL) }
     var activeParam by remember { mutableStateOf(TuneParam.EXPOSURE) }
 
     val accentColor = Color(selectedLook.accentHex)
@@ -257,9 +259,9 @@ fun PhotoEditorScreen(
                     }
                 }
 
-                // Snapseed gesture layer sits invisibly over the photo — never obscures it.
+                // Snapseed gesture layer sits invisibly over the photo — hidden on Frame/Date tabs for a clean preview.
                 SnapseedGestureOverlay(
-                    tuningActive = tuningActive,
+                    tuningActive = tuningActive && activeDockTab == TuneDockTab.DIAL,
                     activeParam = activeParam,
                     baseParams = selectedLook.baseParams,
                     intensity = intensity,
@@ -300,7 +302,11 @@ fun PhotoEditorScreen(
                     onSavePreset = { name, hex ->
                         onSavePreset(selectedLook, name, hex, intensity, tweaks, dateStamp)
                     },
-                    onDone = { tuningActive = false },
+                    onDone = {
+                        tuningActive = false
+                        activeDockTab = TuneDockTab.DIAL
+                    },
+                    onActiveTabChange = { activeDockTab = it },
                 )
             } else {
                 Column(

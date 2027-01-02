@@ -73,7 +73,7 @@ object FrameStyleSerializer : KSerializer<FrameStyle> {
 @Serializable(with = FrameStyleSerializer::class)
 enum class FrameStyle(val label: String) {
     NONE("Off"),
-    INSTANT("Instant"),
+    INSTANT("On"),
 }
 
 @Serializable

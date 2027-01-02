@@ -82,6 +82,7 @@ import app.keepsake.camera.ui.MaterialCenteredSlider
 import app.keepsake.camera.ui.MiniCameraChip
 import app.keepsake.camera.ui.SnapseedBottomDock
 import app.keepsake.camera.ui.SnapseedGestureOverlay
+import app.keepsake.camera.ui.TuneDockTab
 import app.keepsake.camera.ui.TuneParam
 import app.keepsake.camera.ui.UriThumbnail
 import kotlinx.coroutines.delay
@@ -97,6 +98,7 @@ fun CameraScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var tuningActive by remember { mutableStateOf(false) }
+    var activeDockTab by remember { mutableStateOf(TuneDockTab.DIAL) }
     var activeParam by remember { mutableStateOf(TuneParam.EXPOSURE) }
 
     BackHandler {
@@ -141,9 +143,17 @@ fun CameraScreen(
                 CameraBodyContent(
                     state = state,
                     tuningActive = tuningActive,
+                    activeDockTab = activeDockTab,
                     activeParam = activeParam,
-                    onToggleTuning = { tuningActive = !tuningActive },
-                    onExitTuning = { tuningActive = false },
+                    onToggleTuning = {
+                        tuningActive = !tuningActive
+                        if (!tuningActive) activeDockTab = TuneDockTab.DIAL
+                    },
+                    onExitTuning = {
+                        tuningActive = false
+                        activeDockTab = TuneDockTab.DIAL
+                    },
+                    onDockTabChange = { activeDockTab = it },
                     onSelectParam = { activeParam = it },
                     onTuneValueChange = { param, value ->
                         val (nextI, nextT) = param.write(value, state.intensity, state.tweaks)
@@ -186,9 +196,11 @@ fun CameraScreen(
 private fun CameraBodyContent(
     state: CameraUiState,
     tuningActive: Boolean,
+    activeDockTab: TuneDockTab,
     activeParam: TuneParam,
     onToggleTuning: () -> Unit,
     onExitTuning: () -> Unit,
+    onDockTabChange: (TuneDockTab) -> Unit,
     onSelectParam: (TuneParam) -> Unit,
     onTuneValueChange: (TuneParam, Float) -> Unit,
     onTweaksChange: (app.keepsake.camera.pipeline.LookTweakState) -> Unit,
@@ -498,9 +510,9 @@ private fun CameraBodyContent(
                     }
                 }
 
-                // Snapseed gesture overlay over live viewfinder (no modal covering it!)
+                // Snapseed gesture overlay over live viewfinder (hidden while editing Frame/Date so photo stays clean!)
                 SnapseedGestureOverlay(
-                    tuningActive = tuningActive,
+                    tuningActive = tuningActive && activeDockTab == TuneDockTab.DIAL,
                     activeParam = activeParam,
                     baseParams = state.selectedLook.baseParams,
                     intensity = state.intensity,
@@ -545,6 +557,7 @@ private fun CameraBodyContent(
                 onReset = onResetTweaks,
                 onSavePreset = onSavePreset,
                 onDone = onExitTuning,
+                onActiveTabChange = onDockTabChange,
             )
         } else {
             // Leatherette bottom deck: slider, shutter controls, swipeable mini shelf

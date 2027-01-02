@@ -2,9 +2,11 @@ package app.keepsake.camera.pipeline
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -16,11 +18,8 @@ import app.keepsake.camera.fonts.FontRef
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.random.Random
 
 /**
  * Renders resolution-independent Instant print frames (with rich archival cotton-rag paper
@@ -222,7 +221,7 @@ object PhotoOverlayRenderer {
         return out
     }
 
-    /** Tactile archival cotton-rag texture with soft paper aging vignette, multi-scale grain, and fibers. */
+    /** Seamless archival cotton-rag texture tiled via [PaperTextureGenerator] + aged edge wash. */
     private fun drawInstantPaperTexture(
         canvas: Canvas,
         w: Int,
@@ -232,8 +231,7 @@ object PhotoOverlayRenderer {
         outerRadius: Float,
     ) {
         val k = amount.coerceIn(0f, 1f)
-        if (k < 0.03f) return
-        val rng = Random(42)
+        if (k < 0.02f) return
         val minDim = minOf(w, h).toFloat()
         val maxDim = maxOf(w, h).toFloat()
         val clip = Path().apply {
@@ -242,66 +240,33 @@ object PhotoOverlayRenderer {
         canvas.save()
         canvas.clipPath(clip)
 
-        // 1. Subtle radial warm/aged edge wash so paper never reads as flat solid color.
+        val tile = PaperTextureGenerator.getTile(darkPaper = darkBg)
+        val scale = (minDim / 640f).coerceIn(0.85f, 3.0f)
+        val matrix = Matrix().apply { setScale(scale, scale) }
+        val shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+            setLocalMatrix(matrix)
+        }
+        val texturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            this.shader = shader
+            alpha = (k * 255f).roundToInt().coerceIn(0, 255)
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), texturePaint)
+
+        // Subtle radial warm/aged edge wash so paper never reads as flat solid color.
         val edgeTint = if (darkBg) {
             Color.argb((42 * k).roundToInt().coerceIn(0, 60), 0, 0, 0)
         } else {
-            Color.argb((38 * k).roundToInt().coerceIn(0, 56), 92, 68, 40)
+            Color.argb((36 * k).roundToInt().coerceIn(0, 56), 90, 64, 36)
         }
         val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
+            this.shader = RadialGradient(
                 w / 2f, h / 2f, maxDim * 0.72f,
                 intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, edgeTint),
-                floatArrayOf(0f, 0.58f, 1f),
+                floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vignettePaint)
-
-        // 2. Soft mottled paper tooth patches (gives unmistakable organic stock texture).
-        val patchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val patchCount = (28 + k * 54).roundToInt()
-        repeat(patchCount) {
-            val light = rng.nextBoolean()
-            val alpha = (6 + 18 * k).roundToInt().coerceIn(4, 28)
-            patchPaint.color = if (light) {
-                Color.argb(alpha, 255, 250, 240)
-            } else {
-                Color.argb(alpha, 48, 36, 22)
-            }
-            val cx = rng.nextFloat() * w
-            val cy = rng.nextFloat() * h
-            val r = (0.04f + rng.nextFloat() * 0.09f) * minDim
-            canvas.drawCircle(cx, cy, r, patchPaint)
-        }
-
-        // 3. Layered fine + medium grain stipples.
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        val dotCount = (420 + k * 1400).roundToInt().coerceAtMost(1850)
-        repeat(dotCount) {
-            val light = rng.nextBoolean()
-            val alpha = ((if (darkBg) 18 else 20) + rng.nextInt(44) * k).roundToInt().coerceIn(8, 86)
-            paint.color = if (light) Color.argb(alpha, 255, 250, 240) else Color.argb(alpha, 26, 20, 14)
-            val rx = rng.nextFloat() * w
-            val ry = rng.nextFloat() * h
-            val r = (0.7f + rng.nextFloat() * 2.1f) * (minDim / 760f).coerceAtLeast(0.75f)
-            canvas.drawCircle(rx, ry, r, paint)
-        }
-
-        // 4. Delicate cotton fibers across the border stock.
-        val fiberCount = (36 + k * 96).roundToInt()
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = max(1f, minDim * 0.0016f)
-        repeat(fiberCount) {
-            val light = rng.nextBoolean()
-            val alpha = (14 + 42 * k).roundToInt().coerceIn(8, 64)
-            paint.color = if (light) Color.argb(alpha, 255, 248, 232) else Color.argb(alpha, 44, 32, 20)
-            val x1 = rng.nextFloat() * w
-            val y1 = rng.nextFloat() * h
-            val len = (0.016f + rng.nextFloat() * 0.036f) * minDim
-            val angle = rng.nextFloat() * Math.PI.toFloat()
-            canvas.drawLine(x1, y1, x1 + cos(angle) * len, y1 + sin(angle) * len, paint)
-        }
         canvas.restore()
     }
 }

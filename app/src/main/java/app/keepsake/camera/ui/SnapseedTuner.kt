@@ -791,10 +791,14 @@ fun SnapseedBottomDock(
     onSavePreset: (name: String, accentHex: Long) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onActiveTabChange: (TuneDockTab) -> Unit = {},
 ) {
     val accentColor = Color(accentHex)
     val density = LocalDensity.current
     var activeTab by remember { mutableStateOf(TuneDockTab.DIAL) }
+    LaunchedEffect(activeTab) {
+        onActiveTabChange(activeTab)
+    }
     var activeTier by remember { mutableStateOf(activeParam.tier) }
     var frameSlider by remember { mutableStateOf(InstantFrameSlider.PAPER) }
     var dateSubTab by remember { mutableStateOf(DateSubTab.STYLE) }
@@ -970,7 +974,7 @@ fun SnapseedBottomDock(
                         ) {
                             Icon(Icons.Rounded.FilterFrames, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "Instant frame",
+                                text = "Frame",
                                 color = Color(0xFFF5EBDD),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1088,7 +1092,7 @@ fun SnapseedBottomDock(
                         }
                     } else {
                         Text(
-                            text = "Tap Instant to wrap shots in a textured Polaroid-style paper frame.",
+                            text = "Tap On to wrap shots in a textured cotton paper frame.",
                             fontSize = 12.sp,
                             color = Color(0xFFCBBBA5),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
